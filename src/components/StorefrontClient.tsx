@@ -1,0 +1,729 @@
+'use client';
+
+import React, { useState, useMemo } from 'react';
+import '@/app/equipark.css';
+import RoomPlanner from '@/components/RoomPlanner';
+
+type StoreConfig = {
+  id: number;
+  email: string;
+  company: string;
+  address: string;
+  shipDaysMin: number;
+  shipDaysMax: number;
+  returnDays: number;
+  warrantyDays: number;
+  policyDateId: string;
+  policyDateEn: string;
+  checkoutUrl: string;
+  aiEndpoint: string;
+} | null;
+
+type Product = {
+  id: number;
+  slug: string;
+  category: string;
+  nameId: string;
+  nameEn: string;
+  descId: string;
+  descEn: string;
+  price: number | null;
+  image: string;
+};
+
+type PageContent = {
+  id: number;
+  slug: string;
+  titleId: string;
+  titleEn: string;
+  bodyId: string;
+  bodyEn: string;
+};
+
+type CartItem = { product: Product; qty: number };
+
+export default function StorefrontClient({
+  config,
+  products,
+  pages,
+}: {
+  config: StoreConfig;
+  products: Product[];
+  pages: PageContent[];
+}) {
+  const [lang, setLang] = useState<'id' | 'en'>('id');
+  const [route, setRoute] = useState<string>('beranda');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [toast, setToast] = useState<string>('');
+  const [showCheckout, setShowCheckout] = useState(false);
+
+  const [orderForm, setOrderForm] = useState({ name: '', email: '', phone: '', address: '' });
+  const [surveyForm, setSurveyForm] = useState({ name: '', phone: '', place: '', need: '', note: '' });
+  const [surveySent, setSurveySent] = useState(false);
+  const [calcType, setCalcType] = useState('kanopi-solarflat');
+  const [calcM, setCalcM] = useState(12);
+
+  const T = (i: string, e: string) => (lang === 'id' ? i : e);
+  const rp = (n: number) => 'Rp ' + Math.round(n).toLocaleString('id-ID');
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(''), 2600);
+  };
+
+  const addToCart = (product: Product) => {
+    setCart((prev) => {
+      const ex = prev.find((c) => c.product.id === product.id);
+      if (ex) return prev.map((c) => (c.product.id === product.id ? { ...c, qty: c.qty + 1 } : c));
+      return [...prev, { product, qty: 1 }];
+    });
+    showToast(T(`${product.nameId} ditambahkan ke keranjang`, `${product.nameEn} added to cart`));
+  };
+
+  const addManyToCart = (items: { product: Product; qty: number }[]) => {
+    setCart((prev) => {
+      const next = [...prev];
+      for (const { product, qty } of items) {
+        const idx = next.findIndex((c) => c.product.id === product.id);
+        if (idx >= 0) next[idx] = { ...next[idx], qty: next[idx].qty + qty };
+        else next.push({ product, qty });
+      }
+      return next;
+    });
+    setCartOpen(true);
+    showToast(T('Produk rekomendasi ditambahkan ke keranjang', 'Recommended products added to cart'));
+  };
+
+  const updateQty = (id: number, delta: number) => {
+    setCart((prev) =>
+      prev
+        .map((c) => (c.product.id === id ? { ...c, qty: c.qty + delta } : c))
+        .filter((c) => c.qty > 0)
+    );
+  };
+
+  const cartCount = cart.reduce((s, x) => s + x.qty, 0);
+  const cartTotal = cart.reduce((s, x) => s + (x.product.price ?? 0) * x.qty, 0);
+
+  const navigate = (r: string) => {
+    setRoute(r);
+    setMenuOpen(false);
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'instant' });
+  };
+
+  const handleCheckout = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await fetch('/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        customerName: orderForm.name,
+        customerEmail: orderForm.email,
+        customerPhone: orderForm.phone,
+        address: orderForm.address,
+        items: cart.map((i) => ({ productId: i.product.id, qty: i.qty })),
+      }),
+    });
+    if (res.ok) {
+      setCart([]);
+      setShowCheckout(false);
+      setCartOpen(false);
+      setOrderForm({ name: '', email: '', phone: '', address: '' });
+      showToast(T('Pesanan berhasil dibuat!', 'Order placed!'));
+    } else {
+      showToast(T('Gagal membuat pesanan.', 'Failed to place order.'));
+    }
+  };
+
+  const handleSurvey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await fetch('/api/survey', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: surveyForm.name,
+        phone: surveyForm.phone,
+        address: surveyForm.place,
+        notes: `${surveyForm.need ? `[${surveyForm.need}] ` : ''}${surveyForm.note}`,
+      }),
+    });
+    if (res.ok) {
+      setSurveySent(true);
+      setSurveyForm({ name: '', phone: '', place: '', need: '', note: '' });
+      showToast(T('Permintaan survei terkirim!', 'Survey request sent!'));
+    } else {
+      showToast(T('Gagal mengirim permintaan survei.', 'Failed to send survey request.'));
+    }
+  };
+
+  const filteredProducts = useMemo(() => {
+    if (route === 'belanja-cctv') return products.filter((p) => p.category === 'cctv');
+    if (route === 'belanja-smarthome') return products.filter((p) => p.category === 'smarthome');
+    if (route === 'access-control') return products.filter((p) => p.category === 'access-control');
+    if (route === 'kanopi') return products.filter((p) => p.category === 'kanopi');
+    return products;
+  }, [route, products]);
+
+  const homePage = pages.find((p) => p.slug === 'beranda');
+  const returPage = pages.find((p) => p.slug === 'retur');
+
+  const renderCard = (p: Product) => (
+    <article className="item" key={p.id}>
+      <a className="ph" href={`#p-${p.slug}`} onClick={(e) => { e.preventDefault(); navigate(`p-${p.slug}`); }} tabIndex={-1} aria-hidden="true">
+        <img src={p.image} alt="" loading="lazy" width={720} height={680} />
+      </a>
+      <h3>
+        <a href={`#p-${p.slug}`} onClick={(e) => { e.preventDefault(); navigate(`p-${p.slug}`); }}>
+          {T(p.nameId, p.nameEn)}
+        </a>
+      </h3>
+      <div className="row">
+        <span className="price">{p.price ? rp(p.price) : T('Harga sesuai ukuran', 'Priced on request')}</span>
+        {p.price ? (
+          <button type="button" className="pill sm" onClick={() => addToCart(p)}>
+            {T('+ Keranjang', '+ Cart')}
+          </button>
+        ) : (
+          <a className="pill sm" href="#survei" onClick={(e) => { e.preventDefault(); navigate('survei'); }}>
+            {T('Minta harga', 'Ask for a price')}
+          </a>
+        )}
+      </div>
+    </article>
+  );
+
+  const selectedProduct = route.startsWith('p-') ? products.find((p) => p.slug === route.slice(2)) : null;
+
+  return (
+    <>
+      <a className="skip" href="#main" id="skip">
+        {T('Langsung ke konten', 'Skip to content')}
+      </a>
+
+      <header id="top" className={menuOpen ? 'open' : ''}>
+        <div className="bar">
+          <div>
+            <button
+              type="button"
+              className="icon burger"
+              aria-expanded={menuOpen}
+              aria-label="Menu"
+              onClick={() => setMenuOpen(!menuOpen)}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 8h16M4 16h16" />
+              </svg>
+            </button>
+            <nav aria-label={T('Utama', 'Main')}>
+              <a href="#access-control" aria-current={route === 'access-control' ? 'page' : undefined} onClick={(e) => { e.preventDefault(); navigate('access-control'); }}>
+                Access Control
+              </a>
+              <a href="#belanja-cctv" aria-current={route === 'belanja-cctv' ? 'page' : undefined} onClick={(e) => { e.preventDefault(); navigate('belanja-cctv'); }}>
+                CCTV
+              </a>
+              <a href="#kanopi" aria-current={route === 'kanopi' ? 'page' : undefined} onClick={(e) => { e.preventDefault(); navigate('kanopi'); }}>
+                {T('Kanopi', 'Canopy')}
+              </a>
+              <a href="#belanja-smarthome" aria-current={route === 'belanja-smarthome' ? 'page' : undefined} onClick={(e) => { e.preventDefault(); navigate('belanja-smarthome'); }}>
+                Smart Home
+              </a>
+              <a href="#desain-ruangan" className="only" onClick={(e) => { e.preventDefault(); navigate('desain-ruangan'); }}>
+                {T('Desain dengan AI', 'Design with AI')}
+              </a>
+            </nav>
+          </div>
+
+          <a className="logo" href="#beranda" aria-label="Equipark" onClick={(e) => { e.preventDefault(); navigate('beranda'); }}>
+            <img src="/img/logo.png" alt="Equipark, every space matters" width={720} height={190} />
+          </a>
+
+          <div className="tools">
+            <div className="lang" role="group" aria-label={T('Bahasa', 'Language')}>
+              <button type="button" aria-pressed={lang === 'id'} onClick={() => setLang('id')}>ID</button>
+              <button type="button" aria-pressed={lang === 'en'} onClick={() => setLang('en')}>EN</button>
+            </div>
+            <a className="pill" href="#desain-ruangan" onClick={(e) => { e.preventDefault(); navigate('desain-ruangan'); }}>
+              {T('Desain dengan AI', 'Design with AI')}
+            </a>
+            <button type="button" className="icon" aria-label={`${T('Keranjang', 'Cart')}, ${cartCount}`} onClick={() => setCartOpen(true)}>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 8h14l1 13H4L5 8Z" />
+                <path d="M8.5 10V6.5a3.5 3.5 0 0 1 7 0V10" />
+              </svg>
+              {cartCount > 0 && <b>{cartCount}</b>}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main id="main" tabIndex={-1}>
+        {route === 'beranda' && (
+          <>
+            <section className="hero">
+              <div className="intro">
+                <h1>{homePage ? T(homePage.titleId, homePage.titleEn) : T('Dari gerbang depan sampai dapur', 'From the front gate to the kitchen')}</h1>
+                <div>
+                  <p className="soft">
+                    {homePage
+                      ? T(homePage.bodyId, homePage.bodyEn)
+                      : T(
+                          'Access control, CCTV, kanopi, dan smart home BARDI untuk perumahan, apartemen, dan rumah Anda.',
+                          'Access control, CCTV, canopies and BARDI smart home for estates, apartments and your own house.'
+                        )}
+                  </p>
+                  <a className="pill full" href="#belanja" onClick={(e) => { e.preventDefault(); navigate('belanja'); }}>
+                    {T('Belanja semua produk', 'Shop all products')}
+                  </a>
+                </div>
+              </div>
+              <div className="panels">
+                {[
+                  ['access-control', 'hero-gate', 'Access Control', '58% 50%'],
+                  ['belanja-cctv', 'hero-cctv', 'CCTV', '62% 50%'],
+                  ['kanopi', 'hero-kanopi', T('Kanopi & Solarflat', 'Canopy & Solarflat'), '66% 50%'],
+                  ['belanja-smarthome', 'hero-home', 'Smart Home', '40% 50%'],
+                ].map(([h, i, t, o]) => (
+                  <a key={h} href={`#${h}`} onClick={(e) => { e.preventDefault(); navigate(h); }}>
+                    <img src={`/img/${i}.jpg`} alt="" style={{ objectPosition: o }} />
+                    <span className="t">{t}</span>
+                    <span className="c" aria-hidden="true">{T('Lihat', 'View')}</span>
+                    <span className="v" aria-hidden="true">→ {T('Lihat', 'View')}</span>
+                  </a>
+                ))}
+              </div>
+            </section>
+
+            <section className="band">
+              <div className="head">
+                <div>
+                  <h2>{T('Foto ruangan Anda, AI yang menata', 'Snap your room, let AI plan it')}</h2>
+                  <p className="soft">
+                    {T(
+                      'Unggah foto, geser budget, dan lihat produk BARDI yang pas tepat di posisinya. Coba geser budget pada contoh ini.',
+                      'Upload a photo, set a budget and see the right BARDI products exactly where they go. Try moving the budget on this example.'
+                    )}
+                  </p>
+                </div>
+              </div>
+              <RoomPlanner lang={lang} products={products} aiEndpoint={config?.aiEndpoint} onAddMany={addManyToCart} onNavigate={navigate} mode="mini" />
+            </section>
+
+            <section className="duo">
+              <a href="#access-control" onClick={(e) => { e.preventDefault(); navigate('access-control'); }}>
+                <img src="/img/gate-pagi.jpg" alt="" loading="lazy" style={{ objectPosition: '50% 50%' }} />
+                <span>
+                  <h2>{T('Gerbang cluster yang terpantau', 'A gate you can keep an eye on')}</h2>
+                  <p>{T('Barrier gate, RFID, CCTV, dan dashboard akses. Mulai 25 jutaan, sudah termasuk pemasangan.', 'Barrier gate, RFID, CCTV and an access dashboard. From around Rp 25 million, installation included.')}</p>
+                  <b className="pill">{T('Lihat paket gate', 'See gate packages')}</b>
+                </span>
+              </a>
+              <a href="#kanopi" onClick={(e) => { e.preventDefault(); navigate('kanopi'); }}>
+                <img src="/img/hero-kanopi.jpg" alt="" loading="lazy" />
+                <span>
+                  <h2>{T('Kanopi yang ikut arsitektur rumah', 'Canopies that suit the house')}</h2>
+                  <p>{T('Lima pilihan atap, dari Alderon sampai kaca tempered. Mulai Rp 650.000 per meter.', 'Five roof types, from Alderon to tempered glass. From Rp 650,000 per metre.')}</p>
+                  <b className="pill">{T('Minta survei', 'Request a survey')}</b>
+                </span>
+              </a>
+            </section>
+
+            <section className="band">
+              <div className="head">
+                <div>
+                  <h2>{T('Produk pilihan', 'Featured products')}</h2>
+                </div>
+                <a className="pill" href="#belanja" onClick={(e) => { e.preventDefault(); navigate('belanja'); }}>
+                  {T('Semua produk', 'All products')}
+                </a>
+              </div>
+              <div className="grid four">{products.slice(0, 8).map(renderCard)}</div>
+            </section>
+
+            <section className="band" style={{ paddingTop: 0 }}>
+              <div className="facts">
+                <div>
+                  <h3>{T('Kirim ke seluruh Indonesia', 'Delivery across Indonesia')}</h3>
+                  <p className="soft">{T(`Perkiraan tiba ${config?.shipDaysMin ?? 3} sampai ${config?.shipDaysMax ?? 5} hari.`, `Arrives in about ${config?.shipDaysMin ?? 3} to ${config?.shipDaysMax ?? 5} days.`)}</p>
+                </div>
+                <div>
+                  <h3>{T('Survei gratis', 'Free site survey')}</h3>
+                  <p className="soft">{T('Untuk gate dan kanopi. Kanopi di wilayah Jabodetabek.', 'For gates and canopies. Canopies within Greater Jakarta.')}</p>
+                </div>
+                <div>
+                  <h3>{T(`Garansi ${config?.warrantyDays ?? 90} hari`, `${config?.warrantyDays ?? 90}-day warranty`)}</h3>
+                  <p className="soft">{T('Untuk pemasangan access control dan kanopi.', 'On access control and canopy installations.')}</p>
+                </div>
+                <div>
+                  <h3>{T(`Retur ${config?.returnDays ?? 5} hari`, `${config?.returnDays ?? 5}-day returns`)}</h3>
+                  <p className="soft">
+                    {T('Untuk produk BARDI.', 'On BARDI products.')}{' '}
+                    <a href="#retur" onClick={(e) => { e.preventDefault(); navigate('retur'); }}>
+                      {T('Lihat syaratnya', 'See the conditions')}
+                    </a>
+                  </p>
+                </div>
+              </div>
+            </section>
+          </>
+        )}
+
+        {(route === 'belanja' || route === 'belanja-cctv' || route === 'belanja-smarthome') && (
+          <div className="page">
+            <div className="head">
+              <div>
+                <h1>
+                  {route === 'belanja-cctv'
+                    ? 'CCTV'
+                    : route === 'belanja-smarthome'
+                    ? 'Smart Home'
+                    : T('Semua produk', 'All products')}
+                </h1>
+              </div>
+              <a className="pill" href="#survei" onClick={(e) => { e.preventDefault(); navigate('survei'); }}>
+                {T('Minta survei gratis', 'Request a free survey')}
+              </a>
+            </div>
+            <div className="grid four">{filteredProducts.map(renderCard)}</div>
+          </div>
+        )}
+
+        {route === 'access-control' && (
+          <div className="page">
+            <div className="wide">
+              <img src="/img/hero-gate.jpg" alt={T('Gerbang perumahan dengan barrier gate', 'Estate entrance with a barrier gate')} style={{ objectPosition: '50% 62%' }} />
+            </div>
+            <div className="head">
+              <div>
+                <h1>Access Control</h1>
+                <p className="soft">
+                  {T(
+                    'Penghuni cukup tap kartu RFID. Pengelola melihat siapa yang masuk dan keluar dari satu dashboard, di PC pos maupun ponsel.',
+                    'Residents tap an RFID card. Managers see who comes and goes on one dashboard, on the guard post PC or a phone.'
+                  )}
+                </p>
+              </div>
+              <a className="pill full" href="#survei" onClick={(e) => { e.preventDefault(); navigate('survei'); }}>
+                {T('Minta survei gratis', 'Request a free survey')}
+              </a>
+            </div>
+            <div className="pack">
+              {[
+                { id: 'gate-1', name: T('Paket Access Control 1 Jalur', '1-Lane Access Control Package'), price: 25, qty: 1, img: '/img/gate-1.jpg' },
+                { id: 'gate-2', name: T('Paket Access Control 2 Jalur', '2-Lane Access Control Package'), price: 34, qty: 2, img: '/img/gate-2.jpg' },
+              ].map((g) => (
+                <article key={g.id}>
+                  <img src={g.img} alt={g.name} />
+                  <div className="in">
+                    <h2>{g.name}</h2>
+                    <p className="soft">
+                      {g.qty === 1
+                        ? T('Untuk cluster atau perumahan subsidi dengan satu jalur.', 'For clusters or subsidised housing with one lane.')
+                        : T('Untuk cluster atau perumahan subsidi dengan dua jalur, masuk dan keluar.', 'For clusters or subsidised housing with two lanes, in and out.')}
+                    </p>
+                    <p className="price" style={{ fontSize: 28 }}>
+                      {T(`${g.price} jutaan`, `Around Rp ${g.price} million`)}
+                    </p>
+                    <ul className="lines">
+                      <li><span>Barrier Gate MX-50 / MX-80</span><span>{g.qty}</span></li>
+                      <li><span>RFID Reader & Controller</span><span>{g.qty}</span></li>
+                      <li><span>IP Camera ANPR / Gate</span><span>{g.qty}</span></li>
+                      <li><span>{T('Mobilisasi dan pemasangan', 'Mobilisation and installation')}</span><span>{T('Termasuk', 'Included')}</span></li>
+                      <li><span>{T('Pemeliharaan 90 hari', '90 days of maintenance')}</span><span>{T('Gratis', 'Free')}</span></li>
+                    </ul>
+                    <p className="soft" style={{ fontSize: 15 }}>
+                      {T('Biaya mobilisasi dapat berubah sesuai lokasi.', 'Mobilisation cost may change with the location.')}
+                    </p>
+                    <a className="pill full" href="#survei" onClick={(e) => { e.preventDefault(); navigate('survei'); }}>
+                      {T('Minta survei untuk paket ini', 'Request a survey for this package')}
+                    </a>
+                  </div>
+                </article>
+              ))}
+            </div>
+            <div className="head" style={{ marginTop: 'clamp(48px,6vw,90px)' }}>
+              <div><h2>{T('Yang terlihat di dashboard', 'What the dashboard shows')}</h2></div>
+            </div>
+            <div className="facts">
+              <div><h3>{T('Lalu lintas real-time', 'Live traffic')}</h3><p className="soft">{T('Jumlah penghuni, tamu, dan total akses hari itu.', 'Residents, visitors and total entries for the day.')}</p></div>
+              <div><h3>{T('Tampilan gerbang langsung', 'Live gate view')}</h3><p className="soft">{T('Antrean kendaraan lewat kamera.', 'The vehicle queue on camera.')}</p></div>
+              <div><h3>{T('Manajemen tamu', 'Visitor management')}</h3><p className="soft">{T('Setujui atau tolak tamu yang menunggu.', 'Approve or turn away waiting visitors.')}</p></div>
+              <div><h3>{T('Log akses', 'Access log')}</h3><p className="soft">{T('Riwayat masuk dan keluar tersimpan rapi.', 'A tidy record of every entry and exit.')}</p></div>
+            </div>
+          </div>
+        )}
+
+        {route === 'kanopi' && (
+          <div className="page">
+            <div className="wide">
+              <img src="/img/hero-kanopi.jpg" alt={T('Kanopi carport rumah modern', 'Carport canopy on a modern house')} style={{ objectPosition: '50% 42%' }} />
+            </div>
+            <div className="head">
+              <div>
+                <h1>{T('Kanopi & Solarflat', 'Canopy & Solarflat')}</h1>
+                <p className="soft">
+                  {T(
+                    'Lima pilihan atap, sudah termasuk rangka dan finishing. Harga adalah estimasi dan bisa menyesuaikan merek serta aksesori.',
+                    'Five roof types, with frame and finishing included. Prices are estimates and can change with brand and accessories.'
+                  )}
+                </p>
+              </div>
+            </div>
+            <ul className="lines can">
+              {[
+                { id: 'kanopi-solarflat', name: 'Solarflat', price: 850000, descId: 'Atap polikarbonat solid bening atau buram, tahan benturan.', descEn: 'Solid clear or frosted polycarbonate roof, impact resistant.' },
+                { id: 'kanopi-granroof', name: 'Alderon / Granroof', price: 650000, descId: 'Atap uPVC berongga yang meredam panas dan suara hujan.', descEn: 'Hollow uPVC roof that reduces heat and rain noise.' },
+                { id: 'kanopi-kaca', name: 'Kaca Tempered', price: 1450000, descId: 'Tampilan mewah dan terang dengan kaca tempered 10mm.', descEn: 'Luxurious bright look with 10mm tempered glass.' },
+              ].map((k) => (
+                <li key={k.id}>
+                  <img src={`/img/${k.id}.jpg`} alt={k.name} loading="lazy" />
+                  <div>
+                    <h3>{k.name}</h3>
+                    <p>{T(k.descId, k.descEn)}</p>
+                  </div>
+                  <div className="r">
+                    <span className="price" style={{ fontSize: 24 }}>{rp(k.price)}</span>
+                    <span className="soft">{T('per meter (estimasi)', 'per metre (estimate)')}</span>
+                    <a className="pill sm" href="#survei" onClick={(e) => { e.preventDefault(); navigate('survei'); }}>
+                      {T('Minta survei', 'Request a survey')}
+                    </a>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <section className="calc">
+              <div>
+                <h2>{T('Hitung perkiraan biaya', 'Estimate the cost')}</h2>
+                <label className="field">
+                  {T('Jenis atap', 'Roof type')}
+                  <select value={calcType} onChange={(e) => setCalcType(e.target.value)}>
+                    <option value="kanopi-solarflat">Solarflat (Rp 850.000/m)</option>
+                    <option value="kanopi-granroof">Alderon / Granroof (Rp 650.000/m)</option>
+                    <option value="kanopi-kaca">Kaca Tempered (Rp 1.450.000/m)</option>
+                  </select>
+                </label>
+                <label className="field">
+                  {T('Jumlah meter', 'Number of metres')}
+                  <input type="number" min={1} max={500} step={0.5} value={calcM} onChange={(e) => setCalcM(Number(e.target.value))} />
+                </label>
+              </div>
+              <div>
+                <span className="soft">{T('Estimasi', 'Estimate')}</span>
+                <output>
+                  {calcM > 0
+                    ? rp((calcType === 'kanopi-kaca' ? 1450000 : calcType === 'kanopi-solarflat' ? 850000 : 650000) * calcM)
+                    : '–'}
+                </output>
+                <p className="soft">
+                  {T('Angka akhir ditentukan setelah survei, karena bentuk dan akses lokasi memengaruhi biaya.', 'The final figure follows the survey, since the shape and site access affect the cost.')}
+                </p>
+                <a className="pill full" href="#survei" onClick={(e) => { e.preventDefault(); navigate('survei'); }}>
+                  {T('Minta survei dengan ukuran ini', 'Request a survey with this size')}
+                </a>
+              </div>
+            </section>
+          </div>
+        )}
+
+        {selectedProduct && (
+          <div className="page">
+            <div className="crumb">
+              <a href="#beranda" onClick={(e) => { e.preventDefault(); navigate('beranda'); }}>{T('Beranda', 'Home')}</a> /{' '}
+              <a href="#belanja" onClick={(e) => { e.preventDefault(); navigate('belanja'); }}>{T('Belanja', 'Shop')}</a>
+            </div>
+            <div className="detail">
+              <div className="pic">
+                <img src={selectedProduct.image} alt={T(selectedProduct.nameId, selectedProduct.nameEn)} />
+              </div>
+              <div className="info">
+                <h1>{T(selectedProduct.nameId, selectedProduct.nameEn)}</h1>
+                <p className="price">{selectedProduct.price ? rp(selectedProduct.price) : T('Harga sesuai ukuran', 'Priced on request')}</p>
+                <p className="soft">{T(selectedProduct.descId, selectedProduct.descEn)}</p>
+                {selectedProduct.price ? (
+                  <button type="button" className="pill full" onClick={() => addToCart(selectedProduct)}>
+                    {T('+ Keranjang', '+ Cart')}
+                  </button>
+                ) : (
+                  <a className="pill full" href="#survei" onClick={(e) => { e.preventDefault(); navigate('survei'); }}>
+                    {T('Minta harga / survei', 'Ask for price / survey')}
+                  </a>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {route === 'desain-ruangan' && (
+          <div className="page">
+            <div className="head">
+              <div>
+                <h1>{T('Desain ruangan dengan AI', 'AI room design')}</h1>
+                <p className="soft">
+                  {T(
+                    'Unggah satu foto. Produk smart home BARDI ditandai langsung di ruangan Anda, sesuai budget.',
+                    'Upload one photo. BARDI smart home products are pinned right in your room, within your budget.'
+                  )}
+                </p>
+              </div>
+            </div>
+            <RoomPlanner lang={lang} products={products} aiEndpoint={config?.aiEndpoint} onAddMany={addManyToCart} onNavigate={navigate} mode="full" />
+          </div>
+        )}
+
+        {route === 'survei' && (
+          <div className="page">
+            <div className="form">
+              <div>
+                <h1>{T('Minta survei atau harga', 'Request a survey or price')}</h1>
+                <p className="soft" style={{ marginTop: 16 }}>
+                  {T('Ceritakan kebutuhan Anda. Kami periksa lokasi, lalu memberi penawaran. Survei kanopi gratis di wilayah Jabodetabek.', 'Tell us what you need. We check the site, then send a quote. Canopy surveys are free within Greater Jakarta.')}
+                </p>
+                <img src="/img/gate-pagi.jpg" alt="" />
+              </div>
+              <form id="survey" onSubmit={handleSurvey}>
+                <label className="field">
+                  {T('Nama', 'Name')}
+                  <input type="text" required value={surveyForm.name} onChange={(e) => setSurveyForm({ ...surveyForm, name: e.target.value })} />
+                </label>
+                <label className="field">
+                  {T('Nomor telepon atau WhatsApp', 'Phone or WhatsApp number')}
+                  <input type="tel" required value={surveyForm.phone} onChange={(e) => setSurveyForm({ ...surveyForm, phone: e.target.value })} />
+                </label>
+                <label className="field">
+                  {T('Lokasi (kota dan kecamatan)', 'Location (city and district)')}
+                  <input type="text" required value={surveyForm.place} onChange={(e) => setSurveyForm({ ...surveyForm, place: e.target.value })} />
+                </label>
+                <label className="field">
+                  {T('Catatan (opsional)', 'Notes (optional)')}
+                  <textarea value={surveyForm.note} onChange={(e) => setSurveyForm({ ...surveyForm, note: e.target.value })} />
+                </label>
+                <button type="submit" className="pill full">{T('Kirim permintaan survei', 'Send survey request')}</button>
+                {surveySent && <p className="soft">{T('Permintaan Anda sudah tercatat.', 'Your request has been recorded.')}</p>}
+              </form>
+            </div>
+          </div>
+        )}
+
+        {route === 'retur' && (
+          <div className="page doc">
+            <h1>{returPage ? T(returPage.titleId, returPage.titleEn) : T('Kebijakan Pengembalian', 'Refund Policy')}</h1>
+            <p className="soft" style={{ marginTop: 18 }}>
+              {returPage ? T(returPage.bodyId, returPage.bodyEn) : ''}
+            </p>
+          </div>
+        )}
+      </main>
+
+      <footer id="foot">
+        <div>
+          <img src="/img/logo.png" alt="Equipark" width={720} height={190} />
+          <address>
+            {config?.company ?? 'PT Reuni Teknologi Indonesia'}
+            <br />
+            {config?.address}
+          </address>
+        </div>
+        <div>
+          <h3>{T('Belanja', 'Shop')}</h3>
+          <ul>
+            <li><a href="#belanja" onClick={(e) => { e.preventDefault(); navigate('belanja'); }}>{T('Semua produk', 'All products')}</a></li>
+            <li><a href="#belanja-cctv" onClick={(e) => { e.preventDefault(); navigate('belanja-cctv'); }}>CCTV</a></li>
+            <li><a href="#belanja-smarthome" onClick={(e) => { e.preventDefault(); navigate('belanja-smarthome'); }}>BARDI Smart Home</a></li>
+          </ul>
+        </div>
+        <div>
+          <h3>{T('Layanan', 'Services')}</h3>
+          <ul>
+            <li><a href="#access-control" onClick={(e) => { e.preventDefault(); navigate('access-control'); }}>Access Control</a></li>
+            <li><a href="#kanopi" onClick={(e) => { e.preventDefault(); navigate('kanopi'); }}>{T('Kanopi & Solarflat', 'Canopy & Solarflat')}</a></li>
+            <li><a href="#survei" onClick={(e) => { e.preventDefault(); navigate('survei'); }}>{T('Minta survei', 'Request a survey')}</a></li>
+          </ul>
+        </div>
+        <div>
+          <h3>{T('Bantuan', 'Help')}</h3>
+          <ul>
+            <li><a href={`mailto:${config?.email ?? 'info@reuniontech.id'}`}>{config?.email ?? 'info@reuniontech.id'}</a></li>
+            <li><a href="#retur" onClick={(e) => { e.preventDefault(); navigate('retur'); }}>{T('Kebijakan Pengembalian', 'Refund Policy')}</a></li>
+            <li><a href="/admin">Backoffice Admin</a></li>
+          </ul>
+        </div>
+        <p className="end">© 2026 {config?.company ?? 'PT Reuni Teknologi Indonesia'}</p>
+      </footer>
+
+      <div id="cart" hidden={!cartOpen} onClick={(e) => { if (e.target === e.currentTarget) setCartOpen(false); }}>
+        <div className="draw" role="dialog" aria-modal="true" aria-label={T('Keranjang', 'Cart')}>
+          <div className="h">
+            <h2>{T('Keranjang', 'Cart')}</h2>
+            <button type="button" className="icon" aria-label={T('Tutup keranjang', 'Close cart')} onClick={() => setCartOpen(false)}>✕</button>
+          </div>
+
+          <div className="m">
+            {cart.length === 0 ? (
+              <p className="soft">{T('Keranjang masih kosong.', 'Your cart is empty.')}</p>
+            ) : (
+              <ul>
+                {cart.map((c) => (
+                  <li key={c.product.id}>
+                    <img src={c.product.image} alt="" width={76} height={76} />
+                    <div className="t">
+                      <a href={`#p-${c.product.slug}`} onClick={(e) => { e.preventDefault(); setCartOpen(false); navigate(`p-${c.product.slug}`); }}>
+                        {T(c.product.nameId, c.product.nameEn)}
+                      </a>
+                    </div>
+                    <button type="button" className="rm" onClick={() => updateQty(c.product.id, -c.qty)}>
+                      {T('Hapus', 'Remove')}
+                    </button>
+                    <span className="price">{c.product.price ? rp(c.product.price * c.qty) : '-'}</span>
+                    <div className="qty">
+                      <button type="button" aria-label={T('Kurangi', 'Decrease')} onClick={() => updateQty(c.product.id, -1)}>−</button>
+                      <output>{c.qty}</output>
+                      <button type="button" aria-label={T('Tambah', 'Increase')} onClick={() => updateQty(c.product.id, 1)}>+</button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {showCheckout && (
+              <form id="checkout-form" onSubmit={handleCheckout} style={{ display: 'grid', gap: 12, marginTop: 16 }}>
+                <label className="field">
+                  {T('Nama', 'Name')}
+                  <input type="text" required value={orderForm.name} onChange={(e) => setOrderForm({ ...orderForm, name: e.target.value })} />
+                </label>
+                <label className="field">
+                  {T('Nomor WhatsApp', 'WhatsApp Number')}
+                  <input type="tel" required value={orderForm.phone} onChange={(e) => setOrderForm({ ...orderForm, phone: e.target.value })} />
+                </label>
+                <label className="field">
+                  {T('Alamat', 'Address')}
+                  <textarea required value={orderForm.address} onChange={(e) => setOrderForm({ ...orderForm, address: e.target.value })} />
+                </label>
+                <button type="submit" className="pill buy">{T('Kirim pesanan', 'Place order')}</button>
+              </form>
+            )}
+          </div>
+
+          {cart.length > 0 && !showCheckout && (
+            <div className="f">
+              <div className="bud">
+                <span>Subtotal</span>
+                <b>{rp(cartTotal)}</b>
+              </div>
+              <p className="soft" style={{ fontSize: 14 }}>
+                {T('Ongkos kirim dikonfirmasi sebelum pembayaran.', 'Shipping is confirmed before payment.')}
+              </p>
+              <button type="button" className="pill buy" onClick={() => setShowCheckout(true)}>
+                Checkout
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div id="toast" className={toast ? 'on' : ''} role="status" aria-live="polite">
+        {toast}
+      </div>
+    </>
+  );
+}
