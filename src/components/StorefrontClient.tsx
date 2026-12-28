@@ -202,7 +202,7 @@ export default function StorefrontClient({
         {T('Langsung ke konten', 'Skip to content')}
       </a>
 
-      <header id="top" className={menuOpen ? 'open' : ''}>
+      <header id="top">
         <div className="bar">
           <div>
             <button
@@ -216,7 +216,7 @@ export default function StorefrontClient({
                 <path d="M4 8h16M4 16h16" />
               </svg>
             </button>
-            <nav aria-label={T('Utama', 'Main')}>
+            <nav className={menuOpen ? 'open' : ''} aria-label={T('Utama', 'Main')}>
               <a href="#access-control" aria-current={route === 'access-control' ? 'page' : undefined} onClick={(e) => { e.preventDefault(); navigate('access-control'); }}>
                 Access Control
               </a>
