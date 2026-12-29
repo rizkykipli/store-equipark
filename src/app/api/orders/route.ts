@@ -48,7 +48,19 @@ export async function POST(req: Request) {
     },
   });
 
-  return NextResponse.json(order, { status: 201 });
+  const res = NextResponse.json(order, { status: 201 });
+  res.cookies.set(
+    'equipark_last_order',
+    JSON.stringify({ id: order.id, total: order.totalAmount, method: body.paymentMethod || 'manual_transfer' }),
+    { httpOnly: true, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 24 * 7 }
+  );
+  return res;
+}
+
+export async function DELETE() {
+  const res = NextResponse.json({ ok: true });
+  res.cookies.delete('equipark_last_order');
+  return res;
 }
 
 export async function PATCH(req: Request) {

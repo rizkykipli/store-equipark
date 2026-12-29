@@ -48,26 +48,38 @@ export default function StorefrontClient({
   config,
   products,
   pages,
+  initialPendingOrder = null,
+  initialCart = [],
 }: {
   config: StoreConfig;
   products: Product[];
   pages: PageContent[];
+  initialPendingOrder?: { id: number; total: number; method: string } | null;
+  initialCart?: CartItem[];
 }) {
   const [lang, setLang] = useState<'id' | 'en'>('id');
   const [route, setRoute] = useState<string>('beranda');
   const [menuOpen, setMenuOpen] = useState(false);
-  const [cart, setCart] = useState<CartItem[]>([]);
+  const [cart, setCart] = useState<CartItem[]>(initialCart);
   const [cartOpen, setCartOpen] = useState(false);
   const [toast, setToast] = useState<string>('');
   const [showCheckout, setShowCheckout] = useState(false);
 
-  const [orderForm, setOrderForm] = useState({ name: '', email: '', phone: '', address: '' });
+  const [orderForm, setOrderForm] = useState({ name: '', email: '', phone: '', address: '', paymentMethod: 'manual_transfer' });
+  const [orderSuccess, setOrderSuccess] = useState<{ id: number; total: number; method: string } | null>(initialPendingOrder);
+  const [receiptPreview, setReceiptPreview] = useState<string | null>(null);
   const [surveyForm, setSurveyForm] = useState({ name: '', phone: '', place: '', need: '', note: '' });
   const [surveySent, setSurveySent] = useState(false);
   const [calcType, setCalcType] = useState('kanopi-solarflat');
   const [calcM, setCalcM] = useState(12);
   const [searchQ, setSearchQ] = useState('');
   const [sortBy, setSortBy] = useState('default');
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const compact = cart.map((c) => ({ id: c.product.id, qty: c.qty }));
+    document.cookie = `equipark_cart=${encodeURIComponent(JSON.stringify(compact))}; path=/; max-age=${60 * 60 * 24 * 7}; SameSite=Lax`;
+  }, [cart]);
 
   const T = (i: string, e: string) => (lang === 'id' ? i : e);
   const rp = (n: number) => 'Rp ' + Math.round(n).toLocaleString('id-ID');
@@ -132,6 +144,14 @@ export default function StorefrontClient({
     syncFromHash();
     window.addEventListener('hashchange', syncFromHash);
     window.addEventListener('popstate', syncFromHash);
+    try {
+      const savedOrder = localStorage.getItem('equipark-pending-order');
+      const savedReceipt = localStorage.getItem('equipark-pending-receipt');
+      if (savedOrder) setOrderSuccess(JSON.parse(savedOrder));
+      if (savedReceipt) setReceiptPreview(savedReceipt);
+    } catch {
+      // ignore storage errors
+    }
     return () => {
       window.removeEventListener('hashchange', syncFromHash);
       window.removeEventListener('popstate', syncFromHash);
@@ -152,10 +172,17 @@ export default function StorefrontClient({
       }),
     });
     if (res.ok) {
+      const created = await res.json();
       setCart([]);
       setShowCheckout(false);
-      setCartOpen(false);
-      setOrderForm({ name: '', email: '', phone: '', address: '' });
+      const pending = { id: created.id, total: created.totalAmount, method: orderForm.paymentMethod };
+      setOrderSuccess(pending);
+      try {
+        localStorage.setItem('equipark-pending-order', JSON.stringify(pending));
+      } catch {
+        // ignore
+      }
+      setOrderForm({ name: '', email: '', phone: '', address: '', paymentMethod: 'manual_transfer' });
       showToast(T('Pesanan berhasil dibuat!', 'Order placed!'));
     } else {
       showToast(T('Gagal membuat pesanan.', 'Failed to place order.'));
@@ -950,6 +977,74 @@ export default function StorefrontClient({
               </ul>
             )}
 
+            {orderSuccess && (
+              <div className="note" style={{ display: 'grid', gap: 10, marginTop: 12 }}>
+                <strong>{T(`Pesanan #${orderSuccess.id} berhasil dibuat`, `Order #${orderSuccess.id} placed`)}</strong>
+                <span>Total: <b>{rp(orderSuccess.total)}</b></span>
+                <span>
+                  {orderSuccess.method === 'manual_transfer'
+                    ? T(
+                        'Silakan transfer ke BCA 1234567890 a.n. PT Reuni Teknologi Indonesia, lalu kirim bukti transfer ke WhatsApp kami.',
+                        'Please transfer to BCA 1234567890 (PT Reuni Teknologi Indonesia), then send the receipt to our WhatsApp.'
+                      )
+                    : T(
+                        `Metode dipilih: ${orderSuccess.method.toUpperCase()}. Tim kami akan mengirimkan tautan/kode pembayaran ke WhatsApp Anda.`,
+                        `Selected method: ${orderSuccess.method.toUpperCase()}. Our team will send the payment link/code to your WhatsApp.`
+                      )}
+                </span>
+                {orderSuccess.method === 'manual_transfer' && (
+                  <div style={{ display: 'grid', gap: 8 }}>
+                    <label className="pill sm" style={{ cursor: 'pointer', justifySelf: 'start' }}>
+                      {receiptPreview ? T('Ganti foto bukti transfer', 'Change receipt photo') : T('Upload / Foto bukti transfer', 'Upload / Photo receipt')}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        hidden
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          const reader = new FileReader();
+                          reader.onload = () => {
+                            const dataUrl = String(reader.result);
+                            setReceiptPreview(dataUrl);
+                            try {
+                              localStorage.setItem('equipark-pending-receipt', dataUrl);
+                            } catch {
+                              // ignore
+                            }
+                            showToast(T('Bukti transfer berhasil dilampirkan!', 'Transfer receipt attached!'));
+                          };
+                          reader.readAsDataURL(file);
+                        }}
+                      />
+                    </label>
+                    {receiptPreview && (
+                      <img src={receiptPreview} alt="Bukti transfer" style={{ maxHeight: 160, borderRadius: 8, objectFit: 'contain' }} />
+                    )}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  className="pill buy"
+                  onClick={() => {
+                    setOrderSuccess(null);
+                    setReceiptPreview(null);
+                    fetch('/api/orders', { method: 'DELETE' }).catch(() => {});
+                    try {
+                      localStorage.removeItem('equipark-pending-order');
+                      localStorage.removeItem('equipark-pending-receipt');
+                    } catch {
+                      // ignore
+                    }
+                    showToast(T('Pesanan & bukti transfer sedang diproses!', 'Order & receipt are being processed!'));
+                  }}
+                >
+                  {T('Proses', 'Process')}
+                </button>
+              </div>
+            )}
+
             {showCheckout && (
               <form id="checkout-form" onSubmit={handleCheckout} style={{ display: 'grid', gap: 12, marginTop: 16 }}>
                 <label className="field">
@@ -964,6 +1059,26 @@ export default function StorefrontClient({
                   {T('Alamat', 'Address')}
                   <textarea required value={orderForm.address} onChange={(e) => setOrderForm({ ...orderForm, address: e.target.value })} />
                 </label>
+                <label className="field">
+                  {T('Metode Pembayaran', 'Payment Method')}
+                  <select value={orderForm.paymentMethod} onChange={(e) => setOrderForm({ ...orderForm, paymentMethod: e.target.value })}>
+                    <option value="manual_transfer">{T('Transfer Manual (BCA / Mandiri)', 'Manual Transfer (BCA / Mandiri)')}</option>
+                    <option value="qris">QRIS</option>
+                    <option value="virtual_account">Virtual Account (BCA / Mandiri / BNI / BRI)</option>
+                    <option value="gopay">GoPay</option>
+                    <option value="shopeepay">ShopeePay</option>
+                    <option value="dana">DANA</option>
+                    <option value="ovo">OVO</option>
+                  </select>
+                </label>
+                {orderForm.paymentMethod === 'manual_transfer' && (
+                  <p className="soft" style={{ fontSize: 13 }}>
+                    {T(
+                      'Rekening tujuan: BCA 1234567890 a.n. PT Reuni Teknologi Indonesia.',
+                      'Bank account: BCA 1234567890 (PT Reuni Teknologi Indonesia).'
+                    )}
+                  </p>
+                )}
                 <button type="submit" className="pill buy">{T('Kirim pesanan', 'Place order')}</button>
               </form>
             )}
