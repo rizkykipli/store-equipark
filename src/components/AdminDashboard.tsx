@@ -36,6 +36,7 @@ import {
   Avatar,
   InputAdornment,
   LinearProgress,
+  Checkbox,
   Divider,
 } from '@mui/material';
 import DashboardOutlinedIcon from '@mui/icons-material/DashboardOutlined';
@@ -52,6 +53,9 @@ import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import SearchIcon from '@mui/icons-material/Search';
 import MenuIcon from '@mui/icons-material/Menu';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
+import DownloadIcon from '@mui/icons-material/Download';
+import WhatsAppIcon from '@mui/icons-material/WhatsApp';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
@@ -92,6 +96,8 @@ export default function AdminDashboard({
   const [pageDialog, setPageDialog] = useState(false);
   const [editingPage, setEditingPage] = useState<any>(null);
   const [orderDetail, setOrderDetail] = useState<any>(null);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
 
   const handleLogout = async () => {
     await fetch('/api/auth/logout', { method: 'POST' });
@@ -185,8 +191,43 @@ export default function AdminDashboard({
     const res = await fetch(`/api/products/${id}`, { method: 'DELETE' });
     if (res.ok) {
       setProducts((prev) => prev.filter((p) => p.id !== id));
+      setSelectedIds((prev) => prev.filter((x) => x !== id));
+      setConfirmDeleteId(null);
       setToast('Produk dihapus');
     }
+  };
+
+  const bulkToggleActive = async (active: boolean) => {
+    for (const id of selectedIds) {
+      const p = products.find((x) => x.id === id);
+      if (!p) continue;
+      await fetch(`/api/products/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...p, isActive: active }),
+      });
+    }
+    setProducts((prev) => prev.map((p) => (selectedIds.includes(p.id) ? { ...p, isActive: active } : p)));
+    setSelectedIds([]);
+    setToast(`${selectedIds.length} produk ${active ? 'diaktifkan' : 'dinonaktifkan'}`);
+  };
+
+  const exportCSV = (rows: any[], filename: string) => {
+    if (!rows.length) return;
+    const keys = Object.keys(rows[0]);
+    const csv = [keys.join(','), ...rows.map((r) => keys.map((k) => `"${String(r[k] ?? '').replace(/"/g, '""')}"`).join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const waUrl = (phone: string) => {
+    const clean = phone.replace(/\D/g, '').replace(/^0/, '62');
+    return `https://wa.me/${clean}`;
   };
 
   const savePage = async () => {
@@ -371,19 +412,35 @@ export default function AdminDashboard({
 
         <Box sx={{ p: { xs: 2, md: 4 }, maxWidth: 1200, width: '100%', mx: 'auto' }}>
           {/* KPI Summary Cards */}
-          <Grid container spacing={2} sx={{ mb: 4 }}>
+          <Grid container spacing={2.5} sx={{ mb: 4 }}>
             {[
-              { title: 'Produk Aktif', value: `${activeCount} / ${products.length}`, sub: 'Tampil di storefront' },
-              { title: 'Total Pesanan', value: orders.length, sub: `${orders.filter((o) => o.status === 'pending').length} menunggu proses` },
-              { title: 'Permintaan Survei', value: surveys.length, sub: `${surveys.filter((s) => s.status === 'pending').length} perlu dijadwalkan` },
-              { title: 'Total Nilai Pesanan', value: `Rp ${totalRevenue.toLocaleString('id-ID')}`, sub: 'Akumulasi order' },
+              { title: 'Produk Aktif', value: `${activeCount} / ${products.length}`, sub: 'Tampil di storefront', color: '#38BDF8', icon: <Inventory2OutlinedIcon /> },
+              { title: 'Total Pesanan', value: orders.length, sub: `${orders.filter((o) => o.status === 'pending').length} menunggu proses`, color: '#34D399', icon: <ShoppingBagOutlinedIcon /> },
+              { title: 'Permintaan Survei', value: surveys.length, sub: `${surveys.filter((s) => s.status === 'pending').length} perlu dijadwalkan`, color: '#FBBF24', icon: <AssignmentOutlinedIcon /> },
+              { title: 'Total Nilai Pesanan', value: `Rp ${totalRevenue.toLocaleString('id-ID')}`, sub: 'Akumulasi order', color: '#A78BFA', icon: <DashboardOutlinedIcon /> },
             ].map((stat) => (
               <Grid size={{ xs: 12, sm: 6, md: 3 }} key={stat.title}>
-                <Paper elevation={0} sx={{ p: 2.5, borderRadius: 3, bgcolor: '#111926', border: '1px solid rgba(255,255,255,0.06)' }}>
-                  <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5 }}>
-                    {stat.title}
-                  </Typography>
-                  <Typography variant="h5" sx={{ fontWeight: 700, my: 0.5 }}>
+                <Paper
+                  elevation={0}
+                  sx={{
+                    p: 2.5,
+                    borderRadius: 3,
+                    background: `linear-gradient(145deg, rgba(17, 25, 38, 0.95), rgba(15, 23, 42, 0.85))`,
+                    border: '1px solid rgba(255,255,255,0.08)',
+                    borderTop: `2px solid ${stat.color}`,
+                    transition: 'transform 0.2s, border-color 0.2s',
+                    '&:hover': { transform: 'translateY(-2px)', borderColor: stat.color },
+                  }}
+                >
+                  <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'flex-start', mb: 1.5 }}>
+                    <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.6 }}>
+                      {stat.title}
+                    </Typography>
+                    <Box sx={{ p: 0.8, borderRadius: 2, bgcolor: `${stat.color}20`, color: stat.color, display: 'grid', placeItems: 'center' }}>
+                      {stat.icon}
+                    </Box>
+                  </Stack>
+                  <Typography variant="h5" sx={{ fontWeight: 800, mb: 0.5, letterSpacing: '-0.02em' }}>
                     {stat.value}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
@@ -398,7 +455,7 @@ export default function AdminDashboard({
           {tab === 0 && (
             <Grid container spacing={3}>
               <Grid size={{ xs: 12, md: 5 }}>
-                <Paper elevation={0} sx={{ p: 3, borderRadius: 3, bgcolor: '#111926', border: '1px solid rgba(255,255,255,0.06)', height: '100%' }}>
+                <Paper elevation={0} sx={{ p: 3, borderRadius: 3, background: 'linear-gradient(145deg, rgba(17, 25, 38, 0.95), rgba(15, 23, 42, 0.85))', border: '1px solid rgba(255,255,255,0.08)', boxShadow: '0 8px 32px rgba(0,0,0,0.24)', height: '100%' }}>
                   <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 2 }}>
                     Distribusi Kategori Produk
                   </Typography>
@@ -420,7 +477,7 @@ export default function AdminDashboard({
                 </Paper>
               </Grid>
               <Grid size={{ xs: 12, md: 7 }}>
-                <Paper elevation={0} sx={{ p: 3, borderRadius: 3, bgcolor: '#111926', border: '1px solid rgba(255,255,255,0.06)', height: '100%' }}>
+                <Paper elevation={0} sx={{ p: 3, borderRadius: 3, background: 'linear-gradient(145deg, rgba(17, 25, 38, 0.95), rgba(15, 23, 42, 0.85))', border: '1px solid rgba(255,255,255,0.08)', boxShadow: '0 8px 32px rgba(0,0,0,0.24)', height: '100%' }}>
                   <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 2 }}>
                     Pesanan Terbaru
                   </Typography>
@@ -449,7 +506,7 @@ export default function AdminDashboard({
 
           {/* Tab 1: Products */}
           {tab === 1 && (
-            <Paper elevation={0} sx={{ p: 3, borderRadius: 3, bgcolor: '#111926', border: '1px solid rgba(255,255,255,0.06)' }}>
+            <Paper elevation={0} sx={{ p: 3, borderRadius: 3, background: 'linear-gradient(145deg, rgba(17, 25, 38, 0.95), rgba(15, 23, 42, 0.85))', border: '1px solid rgba(255,255,255,0.08)', boxShadow: '0 8px 32px rgba(0,0,0,0.24)' }}>
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ justifyContent: 'space-between', alignItems: { sm: 'center' }, mb: 3 }}>
                 <Stack direction="row" spacing={1.5} sx={{ flexWrap: 'wrap', gap: 1 }}>
                   <TextField
@@ -476,14 +533,39 @@ export default function AdminDashboard({
                     <MenuItem value="kanopi">Kanopi</MenuItem>
                   </Select>
                 </Stack>
-                <Button variant="contained" startIcon={<AddIcon />} onClick={openNewProduct} sx={{ borderRadius: 2, textTransform: 'none', fontWeight: 600 }}>
-                  Tambah Produk
-                </Button>
+                <Stack direction="row" spacing={1}>
+                  <Button
+                    variant="outlined"
+                    startIcon={<DownloadIcon />}
+                    onClick={() => exportCSV(filteredProducts, 'equipark-products.csv')}
+                    sx={{ borderRadius: 2, textTransform: 'none' }}
+                  >
+                    Export CSV
+                  </Button>
+                  <Button variant="contained" startIcon={<AddIcon />} onClick={openNewProduct} sx={{ borderRadius: 2, textTransform: 'none', fontWeight: 600 }}>
+                    Tambah Produk
+                  </Button>
+                </Stack>
               </Stack>
+              {selectedIds.length > 0 && (
+                <Stack direction="row" spacing={1.5} sx={{ mb: 2, p: 1.5, borderRadius: 2, bgcolor: 'rgba(56, 189, 248, 0.1)', alignItems: 'center' }}>
+                  <Typography variant="body2" sx={{ fontWeight: 600 }}>{selectedIds.length} dipilih</Typography>
+                  <Button size="small" variant="outlined" onClick={() => bulkToggleActive(true)}>Aktifkan</Button>
+                  <Button size="small" variant="outlined" color="warning" onClick={() => bulkToggleActive(false)}>Nonaktifkan</Button>
+                  <Button size="small" onClick={() => setSelectedIds([])}>Batal</Button>
+                </Stack>
+              )}
               <Box sx={{ overflowX: 'auto' }}>
                 <Table size="small">
                   <TableHead>
                     <TableRow sx={{ '& th': { color: 'text.secondary', fontWeight: 600, borderColor: 'rgba(255,255,255,0.06)' } }}>
+                      <TableCell padding="checkbox">
+                        <Checkbox
+                          size="small"
+                          checked={filteredProducts.length > 0 && selectedIds.length === filteredProducts.length}
+                          onChange={(e) => setSelectedIds(e.target.checked ? filteredProducts.map((p) => p.id) : [])}
+                        />
+                      </TableCell>
                       <TableCell>Produk</TableCell>
                       <TableCell>Kategori</TableCell>
                       <TableCell>Harga</TableCell>
@@ -493,7 +575,16 @@ export default function AdminDashboard({
                   </TableHead>
                   <TableBody sx={{ '& td': { borderColor: 'rgba(255,255,255,0.06)', py: 1.2 } }}>
                     {filteredProducts.map((p) => (
-                      <TableRow key={p.id} hover>
+                      <TableRow key={p.id} hover selected={selectedIds.includes(p.id)}>
+                        <TableCell padding="checkbox">
+                          <Checkbox
+                            size="small"
+                            checked={selectedIds.includes(p.id)}
+                            onChange={(e) =>
+                              setSelectedIds((prev) => (e.target.checked ? [...prev, p.id] : prev.filter((x) => x !== p.id)))
+                            }
+                          />
+                        </TableCell>
                         <TableCell>
                           <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
                             <Avatar src={p.image} variant="rounded" sx={{ width: 36, height: 36 }} />
@@ -511,10 +602,21 @@ export default function AdminDashboard({
                           <Switch size="small" checked={p.isActive} onChange={() => toggleProductActive(p)} />
                         </TableCell>
                         <TableCell align="right">
+                          <IconButton
+                            size="small"
+                            title="Duplikat"
+                            onClick={() => {
+                              const { id: _id, ...rest } = p;
+                              setEditingProd({ ...rest, slug: `${p.slug}-copy`, price: p.price ?? '' });
+                              setProdDialog(true);
+                            }}
+                          >
+                            <ContentCopyIcon fontSize="small" />
+                          </IconButton>
                           <IconButton size="small" onClick={() => { setEditingProd({ ...p, price: p.price ?? '' }); setProdDialog(true); }}>
                             <EditOutlinedIcon fontSize="small" />
                           </IconButton>
-                          <IconButton size="small" color="error" onClick={() => deleteProduct(p.id)}>
+                          <IconButton size="small" color="error" onClick={() => setConfirmDeleteId(p.id)}>
                             <DeleteOutlineIcon fontSize="small" />
                           </IconButton>
                         </TableCell>
@@ -528,56 +630,85 @@ export default function AdminDashboard({
 
           {/* Tab 2: Orders */}
           {tab === 2 && (
-            <Paper elevation={0} sx={{ p: 3, borderRadius: 3, bgcolor: '#111926', border: '1px solid rgba(255,255,255,0.06)' }}>
-              <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
+            <Paper elevation={0} sx={{ p: 3, borderRadius: 3, background: 'linear-gradient(145deg, rgba(17, 25, 38, 0.95), rgba(15, 23, 42, 0.85))', border: '1px solid rgba(255,255,255,0.08)', boxShadow: '0 8px 32px rgba(0,0,0,0.24)' }}>
+              <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', mb: 2, flexWrap: 'wrap', gap: 1 }}>
                 <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>Daftar Pesanan</Typography>
-                <Select size="small" value={orderFilter} onChange={(e) => setOrderFilter(e.target.value)}>
-                  <MenuItem value="all">Semua Status</MenuItem>
-                  <MenuItem value="pending">Pending</MenuItem>
-                  <MenuItem value="paid">Paid</MenuItem>
-                  <MenuItem value="shipped">Shipped</MenuItem>
-                  <MenuItem value="completed">Completed</MenuItem>
-                </Select>
+                <Stack direction="row" spacing={1.5}>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    startIcon={<DownloadIcon />}
+                    onClick={() => exportCSV(filteredOrders, 'equipark-orders.csv')}
+                    sx={{ borderRadius: 2, textTransform: 'none' }}
+                  >
+                    Export CSV
+                  </Button>
+                  <Select size="small" value={orderFilter} onChange={(e) => setOrderFilter(e.target.value)}>
+                    <MenuItem value="all">Semua Status</MenuItem>
+                    <MenuItem value="pending">Pending</MenuItem>
+                    <MenuItem value="paid">Paid</MenuItem>
+                    <MenuItem value="shipped">Shipped</MenuItem>
+                    <MenuItem value="completed">Completed</MenuItem>
+                  </Select>
+                </Stack>
               </Stack>
-              <Table size="small">
-                <TableHead>
-                  <TableRow sx={{ '& th': { color: 'text.secondary', fontWeight: 600, borderColor: 'rgba(255,255,255,0.06)' } }}>
-                    <TableCell>Pelanggan</TableCell>
-                    <TableCell>Telepon</TableCell>
-                    <TableCell>Total</TableCell>
-                    <TableCell>Status</TableCell>
-                    <TableCell align="right">Detail</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody sx={{ '& td': { borderColor: 'rgba(255,255,255,0.06)', py: 1.5 } }}>
-                  {filteredOrders.map((o) => (
-                    <TableRow key={o.id} hover>
-                      <TableCell>{o.customerName}</TableCell>
-                      <TableCell>{o.customerPhone}</TableCell>
-                      <TableCell>Rp {o.totalAmount.toLocaleString('id-ID')}</TableCell>
-                      <TableCell>
-                        <Select size="small" value={o.status} onChange={(e) => updateOrderStatus(o.id, e.target.value)}>
-                          <MenuItem value="pending">Pending</MenuItem>
-                          <MenuItem value="paid">Paid</MenuItem>
-                          <MenuItem value="shipped">Shipped</MenuItem>
-                          <MenuItem value="completed">Completed</MenuItem>
-                        </Select>
-                      </TableCell>
-                      <TableCell align="right">
-                        <IconButton size="small" onClick={() => setOrderDetail(o)}>
-                          <VisibilityOutlinedIcon fontSize="small" />
-                        </IconButton>
-                      </TableCell>
+              <Box sx={{ overflowX: 'auto' }}>
+                <Table size="small">
+                  <TableHead>
+                    <TableRow sx={{ '& th': { color: 'text.secondary', fontWeight: 600, borderColor: 'rgba(255,255,255,0.06)' } }}>
+                      <TableCell>Pelanggan</TableCell>
+                      <TableCell>Alamat</TableCell>
+                      <TableCell>Total</TableCell>
+                      <TableCell>Status</TableCell>
+                      <TableCell align="right">Aksi</TableCell>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHead>
+                  <TableBody sx={{ '& td': { borderColor: 'rgba(255,255,255,0.06)', py: 1.5 } }}>
+                    {filteredOrders.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={5} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+                          Belum ada pesanan.
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      filteredOrders.map((o) => (
+                        <TableRow key={o.id} hover>
+                          <TableCell>
+                            <Typography variant="body2" sx={{ fontWeight: 600 }}>{o.customerName}</Typography>
+                            <Typography variant="caption" color="text.secondary">{o.customerPhone}</Typography>
+                          </TableCell>
+                          <TableCell sx={{ maxWidth: 240 }}>
+                            <Typography variant="body2" noWrap>{o.address}</Typography>
+                          </TableCell>
+                          <TableCell sx={{ fontWeight: 600 }}>Rp {o.totalAmount.toLocaleString('id-ID')}</TableCell>
+                          <TableCell>
+                            <Select size="small" value={o.status} onChange={(e) => updateOrderStatus(o.id, e.target.value)}>
+                              <MenuItem value="pending">Pending</MenuItem>
+                              <MenuItem value="paid">Paid</MenuItem>
+                              <MenuItem value="shipped">Shipped</MenuItem>
+                              <MenuItem value="completed">Completed</MenuItem>
+                            </Select>
+                          </TableCell>
+                          <TableCell align="right">
+                            <IconButton size="small" color="success" component="a" href={waUrl(o.customerPhone)} target="_blank" title="Hubungi WhatsApp">
+                              <WhatsAppIcon fontSize="small" />
+                            </IconButton>
+                            <IconButton size="small" onClick={() => setOrderDetail(o)} title="Lihat Detail">
+                              <VisibilityOutlinedIcon fontSize="small" />
+                            </IconButton>
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    )}
+                  </TableBody>
+                </Table>
+              </Box>
             </Paper>
           )}
 
           {/* Tab 3: Surveys */}
           {tab === 3 && (
-            <Paper elevation={0} sx={{ p: 3, borderRadius: 3, bgcolor: '#111926', border: '1px solid rgba(255,255,255,0.06)' }}>
+            <Paper elevation={0} sx={{ p: 3, borderRadius: 3, background: 'linear-gradient(145deg, rgba(17, 25, 38, 0.95), rgba(15, 23, 42, 0.85))', border: '1px solid rgba(255,255,255,0.08)', boxShadow: '0 8px 32px rgba(0,0,0,0.24)' }}>
               <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
                 <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>Permintaan Survei</Typography>
                 <Select size="small" value={surveyFilter} onChange={(e) => setSurveyFilter(e.target.value)}>
@@ -620,7 +751,7 @@ export default function AdminDashboard({
 
           {/* Tab 4: Pages */}
           {tab === 4 && (
-            <Paper elevation={0} sx={{ p: 3, borderRadius: 3, bgcolor: '#111926', border: '1px solid rgba(255,255,255,0.06)' }}>
+            <Paper elevation={0} sx={{ p: 3, borderRadius: 3, background: 'linear-gradient(145deg, rgba(17, 25, 38, 0.95), rgba(15, 23, 42, 0.85))', border: '1px solid rgba(255,255,255,0.08)', boxShadow: '0 8px 32px rgba(0,0,0,0.24)' }}>
               <Table size="small">
                 <TableHead>
                   <TableRow sx={{ '& th': { color: 'text.secondary', fontWeight: 600, borderColor: 'rgba(255,255,255,0.06)' } }}>
@@ -650,7 +781,7 @@ export default function AdminDashboard({
 
           {/* Tab 5: Store Config */}
           {tab === 5 && config && (
-            <Paper elevation={0} sx={{ p: 3, borderRadius: 3, bgcolor: '#111926', border: '1px solid rgba(255,255,255,0.06)' }}>
+            <Paper elevation={0} sx={{ p: 3, borderRadius: 3, background: 'linear-gradient(145deg, rgba(17, 25, 38, 0.95), rgba(15, 23, 42, 0.85))', border: '1px solid rgba(255,255,255,0.08)', boxShadow: '0 8px 32px rgba(0,0,0,0.24)' }}>
               <Stack spacing={2.5} sx={{ maxWidth: 640 }}>
                 <TextField label="Perusahaan" value={config.company} onChange={(e) => setConfig({ ...config, company: e.target.value })} />
                 <TextField label="Email" value={config.email} onChange={(e) => setConfig({ ...config, email: e.target.value })} />
@@ -671,6 +802,22 @@ export default function AdminDashboard({
           )}
         </Box>
       </Box>
+
+      {/* Confirm Delete Dialog */}
+      <Dialog open={confirmDeleteId !== null} onClose={() => setConfirmDeleteId(null)} maxWidth="xs" fullWidth>
+        <DialogTitle>Hapus Produk?</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" color="text.secondary">
+            Produk yang dihapus tidak dapat dikembalikan. Lanjutkan?
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConfirmDeleteId(null)}>Batal</Button>
+          <Button color="error" variant="contained" onClick={() => confirmDeleteId && deleteProduct(confirmDeleteId)}>
+            Hapus
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       {/* Order Detail Dialog */}
       <Dialog open={Boolean(orderDetail)} onClose={() => setOrderDetail(null)} fullWidth maxWidth="sm">
