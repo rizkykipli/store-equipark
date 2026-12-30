@@ -22,6 +22,7 @@ export async function POST(req: Request) {
       descEn: body.descEn ?? '',
       price: body.price === null || body.price === '' ? null : Number(body.price),
       image: body.image || '/img/p/53.jpg',
+      specsJson: body.specsJson ?? '',
       isActive: body.isActive ?? true,
       sortOrder: Number(body.sortOrder ?? 0),
     },

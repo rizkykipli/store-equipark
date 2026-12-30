@@ -13,6 +13,7 @@ import {
   TableCell,
   TableHead,
   TableRow,
+  TablePagination,
   IconButton,
   Dialog,
   DialogTitle,
@@ -82,6 +83,11 @@ export default function AdminDashboard({
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState('all');
   const [orderFilter, setOrderFilter] = useState('all');
+  const [orderSearch, setOrderSearch] = useState('');
+  const [orderPage, setOrderPage] = useState(0);
+  const [orderRowsPerPage, setOrderRowsPerPage] = useState(10);
+  const [prodPage, setProdPage] = useState(0);
+  const [prodRowsPerPage, setProdRowsPerPage] = useState(10);
   const [surveyFilter, setSurveyFilter] = useState('all');
 
   const [products, setProducts] = useState(initialProducts);
@@ -96,6 +102,7 @@ export default function AdminDashboard({
   const [pageDialog, setPageDialog] = useState(false);
   const [editingPage, setEditingPage] = useState<any>(null);
   const [orderDetail, setOrderDetail] = useState<any>(null);
+  const [zoomReceipt, setZoomReceipt] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
 
@@ -114,10 +121,20 @@ export default function AdminDashboard({
     });
   }, [products, search, catFilter]);
 
-  const filteredOrders = useMemo(
-    () => (orderFilter === 'all' ? orders : orders.filter((o) => o.status === orderFilter)),
-    [orders, orderFilter]
-  );
+  const filteredOrders = useMemo(() => {
+    const q = orderSearch.trim().toLowerCase();
+    return orders.filter((o) => {
+      const matchStatus = orderFilter === 'all' || o.status === orderFilter;
+      const matchQ =
+        !q ||
+        o.customerName.toLowerCase().includes(q) ||
+        o.customerPhone.toLowerCase().includes(q) ||
+        o.address.toLowerCase().includes(q) ||
+        `#eqp-${o.id}`.includes(q) ||
+        String(o.id).includes(q);
+      return matchStatus && matchQ;
+    });
+  }, [orders, orderFilter, orderSearch]);
 
   const filteredSurveys = useMemo(
     () => (surveyFilter === 'all' ? surveys : surveys.filter((s) => s.status === surveyFilter)),
@@ -145,6 +162,7 @@ export default function AdminDashboard({
       descEn: '',
       price: '',
       image: '/img/p/53.jpg',
+      specsJson: '',
       isActive: true,
       sortOrder: 0,
     });
@@ -574,7 +592,7 @@ export default function AdminDashboard({
                     </TableRow>
                   </TableHead>
                   <TableBody sx={{ '& td': { borderColor: 'rgba(255,255,255,0.06)', py: 1.2 } }}>
-                    {filteredProducts.map((p) => (
+                    {filteredProducts.slice(prodPage * prodRowsPerPage, prodPage * prodRowsPerPage + prodRowsPerPage).map((p) => (
                       <TableRow key={p.id} hover selected={selectedIds.includes(p.id)}>
                         <TableCell padding="checkbox">
                           <Checkbox
@@ -625,6 +643,15 @@ export default function AdminDashboard({
                   </TableBody>
                 </Table>
               </Box>
+              <TablePagination
+                component="div"
+                count={filteredOrders.length}
+                page={orderPage}
+                onPageChange={(_, p) => setOrderPage(p)}
+                rowsPerPage={orderRowsPerPage}
+                onRowsPerPageChange={(e) => { setOrderRowsPerPage(parseInt(e.target.value, 10)); setOrderPage(0); }}
+                rowsPerPageOptions={[10, 25, 50]}
+              />
             </Paper>
           )}
 
@@ -633,7 +660,23 @@ export default function AdminDashboard({
             <Paper elevation={0} sx={{ p: 3, borderRadius: 3, background: 'linear-gradient(145deg, rgba(17, 25, 38, 0.95), rgba(15, 23, 42, 0.85))', border: '1px solid rgba(255,255,255,0.08)', boxShadow: '0 8px 32px rgba(0,0,0,0.24)' }}>
               <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', mb: 2, flexWrap: 'wrap', gap: 1 }}>
                 <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>Daftar Pesanan</Typography>
-                <Stack direction="row" spacing={1.5}>
+                <Stack direction="row" spacing={1.5} sx={{ flexWrap: 'wrap', gap: 1 }}>
+                  <TextField
+                    size="small"
+                    placeholder="Cari nama, telepon, kode..."
+                    value={orderSearch}
+                    onChange={(e) => setOrderSearch(e.target.value)}
+                    slotProps={{
+                      input: {
+                        startAdornment: (
+                          <InputAdornment position="start">
+                            <SearchIcon fontSize="small" />
+                          </InputAdornment>
+                        ),
+                      },
+                    }}
+                    sx={{ width: { xs: '100%', sm: 240 } }}
+                  />
                   <Button
                     size="small"
                     variant="outlined"
@@ -656,8 +699,11 @@ export default function AdminDashboard({
                 <Table size="small">
                   <TableHead>
                     <TableRow sx={{ '& th': { color: 'text.secondary', fontWeight: 600, borderColor: 'rgba(255,255,255,0.06)' } }}>
+                      <TableCell width={50}>No.</TableCell>
+                      <TableCell>Kode</TableCell>
                       <TableCell>Pelanggan</TableCell>
                       <TableCell>Alamat</TableCell>
+                      <TableCell>Pembayaran</TableCell>
                       <TableCell>Total</TableCell>
                       <TableCell>Status</TableCell>
                       <TableCell align="right">Aksi</TableCell>
@@ -666,19 +712,28 @@ export default function AdminDashboard({
                   <TableBody sx={{ '& td': { borderColor: 'rgba(255,255,255,0.06)', py: 1.5 } }}>
                     {filteredOrders.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={5} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+                        <TableCell colSpan={6} align="center" sx={{ py: 4, color: 'text.secondary' }}>
                           Belum ada pesanan.
                         </TableCell>
                       </TableRow>
                     ) : (
-                      filteredOrders.map((o) => (
+                      filteredOrders
+                        .slice(orderPage * orderRowsPerPage, orderPage * orderRowsPerPage + orderRowsPerPage)
+                        .map((o, idx) => (
                         <TableRow key={o.id} hover>
+                          <TableCell>{orderPage * orderRowsPerPage + idx + 1}</TableCell>
+                          <TableCell>
+                            <Chip label={`#EQP-${o.id}`} size="small" color="primary" variant="outlined" sx={{ fontWeight: 700 }} />
+                          </TableCell>
                           <TableCell>
                             <Typography variant="body2" sx={{ fontWeight: 600 }}>{o.customerName}</Typography>
                             <Typography variant="caption" color="text.secondary">{o.customerPhone}</Typography>
                           </TableCell>
                           <TableCell sx={{ maxWidth: 240 }}>
                             <Typography variant="body2" noWrap>{o.address}</Typography>
+                          </TableCell>
+                          <TableCell>
+                            <Chip label={o.paymentMethod || 'manual_transfer'} size="small" sx={{ bgcolor: 'rgba(255,255,255,0.06)' }} />
                           </TableCell>
                           <TableCell sx={{ fontWeight: 600 }}>Rp {o.totalAmount.toLocaleString('id-ID')}</TableCell>
                           <TableCell>
@@ -703,6 +758,15 @@ export default function AdminDashboard({
                   </TableBody>
                 </Table>
               </Box>
+              <TablePagination
+                component="div"
+                count={filteredOrders.length}
+                page={orderPage}
+                onPageChange={(_, p) => setOrderPage(p)}
+                rowsPerPage={orderRowsPerPage}
+                onRowsPerPageChange={(e) => { setOrderRowsPerPage(parseInt(e.target.value, 10)); setOrderPage(0); }}
+                rowsPerPageOptions={[10, 25, 50]}
+              />
             </Paper>
           )}
 
@@ -821,13 +885,26 @@ export default function AdminDashboard({
 
       {/* Order Detail Dialog */}
       <Dialog open={Boolean(orderDetail)} onClose={() => setOrderDetail(null)} fullWidth maxWidth="sm">
-        <DialogTitle>Detail Pesanan #{orderDetail?.id}</DialogTitle>
+        <DialogTitle>Detail Pesanan #EQP-{orderDetail?.id}</DialogTitle>
         <DialogContent>
           {orderDetail && (
             <Stack spacing={1.5} sx={{ mt: 1 }}>
               <Typography variant="body2"><strong>Pelanggan:</strong> {orderDetail.customerName}</Typography>
               <Typography variant="body2"><strong>Telepon:</strong> {orderDetail.customerPhone}</Typography>
               <Typography variant="body2"><strong>Alamat:</strong> {orderDetail.address}</Typography>
+              <Typography variant="body2"><strong>Metode Pembayaran:</strong> {orderDetail.paymentMethod || 'manual_transfer'}</Typography>
+              {orderDetail.receiptImage && (
+                <Box>
+                  <Typography variant="subtitle2" sx={{ mb: 1 }}>Bukti Transfer:</Typography>
+                  <img
+                    src={orderDetail.receiptImage}
+                    alt="Bukti Transfer"
+                    onClick={() => setZoomReceipt(orderDetail.receiptImage)}
+                    title="Klik untuk memperbesar"
+                    style={{ maxWidth: '100%', maxHeight: 280, borderRadius: 8, objectFit: 'contain', cursor: 'zoom-in' }}
+                  />
+                </Box>
+              )}
               <Divider />
               <Typography variant="subtitle2">Item Pesanan:</Typography>
               {(() => {
@@ -856,6 +933,18 @@ export default function AdminDashboard({
         </DialogActions>
       </Dialog>
 
+      {/* Zoom Receipt Dialog */}
+      <Dialog open={Boolean(zoomReceipt)} onClose={() => setZoomReceipt(null)} maxWidth="lg">
+        <DialogContent sx={{ p: 1, bgcolor: '#0B111A', textAlign: 'center' }}>
+          {zoomReceipt && (
+            <img src={zoomReceipt} alt="Bukti Transfer Zoom" style={{ maxWidth: '90vw', maxHeight: '85vh', objectFit: 'contain', borderRadius: 8 }} />
+          )}
+        </DialogContent>
+        <DialogActions sx={{ bgcolor: '#0B111A' }}>
+          <Button onClick={() => setZoomReceipt(null)}>Tutup</Button>
+        </DialogActions>
+      </Dialog>
+
       {/* Product Dialog */}
       <Dialog open={prodDialog} onClose={() => setProdDialog(false)} fullWidth maxWidth="sm">
         <DialogTitle>{editingProd?.id ? 'Edit Produk' : 'Tambah Produk'}</DialogTitle>
@@ -875,6 +964,133 @@ export default function AdminDashboard({
               <TextField label="Deskripsi (EN)" multiline rows={2} value={editingProd.descEn} onChange={(e) => setEditingProd({ ...editingProd, descEn: e.target.value })} />
               <TextField label="Harga (kosongkan untuk Minta harga)" type="number" value={editingProd.price} onChange={(e) => setEditingProd({ ...editingProd, price: e.target.value })} />
               <TextField label="Path Gambar" value={editingProd.image} onChange={(e) => setEditingProd({ ...editingProd, image: e.target.value })} />
+              {(() => {
+                let parsed: { f: string[][]; s: string[][] } = { f: [], s: [] };
+                try {
+                  if (editingProd.specsJson) {
+                    const p = JSON.parse(editingProd.specsJson);
+                    parsed = { f: p.f || [], s: p.s || [] };
+                  }
+                } catch {
+                  parsed = { f: [], s: [] };
+                }
+                const updateParsed = (next: { f: string[][]; s: string[][] }) =>
+                  setEditingProd({ ...editingProd, specsJson: JSON.stringify(next) });
+
+                return (
+                  <Stack spacing={2} sx={{ pt: 1 }}>
+                    <Divider />
+                    <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>Fitur Produk</Typography>
+                      <Button
+                        size="small"
+                        startIcon={<AddIcon />}
+                        onClick={() => updateParsed({ ...parsed, f: [...parsed.f, ['', '']] })}
+                      >
+                        Tambah Fitur
+                      </Button>
+                    </Stack>
+                    {parsed.f.length > 0 && (
+                      <Table size="small">
+                        <TableBody>
+                          {parsed.f.map((row, idx) => (
+                            <TableRow key={idx}>
+                              <TableCell sx={{ pl: 0 }}>
+                                <TextField
+                                  size="small"
+                                  fullWidth
+                                  placeholder="Contoh: Support e-KTP & e-Money"
+                                  value={row[0] || ''}
+                                  onChange={(e) => {
+                                    const f = [...parsed.f];
+                                    f[idx] = [e.target.value, row[1] || e.target.value];
+                                    updateParsed({ ...parsed, f });
+                                  }}
+                                />
+                              </TableCell>
+                              <TableCell width={40} sx={{ pr: 0 }}>
+                                <IconButton
+                                  size="small"
+                                  color="error"
+                                  onClick={() => updateParsed({ ...parsed, f: parsed.f.filter((_, i) => i !== idx) })}
+                                >
+                                  <DeleteOutlineIcon fontSize="small" />
+                                </IconButton>
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    )}
+
+                    <Divider />
+                    <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>Spesifikasi Produk</Typography>
+                      <Button
+                        size="small"
+                        startIcon={<AddIcon />}
+                        onClick={() => updateParsed({ ...parsed, s: [...parsed.s, ['', '', '', '']] })}
+                      >
+                        Tambah Spesifikasi
+                      </Button>
+                    </Stack>
+                    {parsed.s.length > 0 && (
+                      <Table size="small">
+                        <TableHead>
+                          <TableRow>
+                            <TableCell sx={{ pl: 0 }}>Label</TableCell>
+                            <TableCell>Nilai</TableCell>
+                            <TableCell width={40} />
+                          </TableRow>
+                        </TableHead>
+                        <TableBody>
+                          {parsed.s.map((row, idx) => (
+                            <TableRow key={idx}>
+                              <TableCell sx={{ pl: 0 }}>
+                                <TextField
+                                  size="small"
+                                  fullWidth
+                                  placeholder="Contoh: Baterai"
+                                  value={row[0] || ''}
+                                  onChange={(e) => {
+                                    const s = [...parsed.s];
+                                    const val = row[2] || '';
+                                    s[idx] = [e.target.value, row[1] || e.target.value, val, row[3] || val];
+                                    updateParsed({ ...parsed, s });
+                                  }}
+                                />
+                              </TableCell>
+                              <TableCell>
+                                <TextField
+                                  size="small"
+                                  fullWidth
+                                  placeholder="Contoh: 4 × baterai AA"
+                                  value={row[2] || ''}
+                                  onChange={(e) => {
+                                    const s = [...parsed.s];
+                                    const lbl = row[0] || '';
+                                    s[idx] = [lbl, row[1] || lbl, e.target.value, row[3] || e.target.value];
+                                    updateParsed({ ...parsed, s });
+                                  }}
+                                />
+                              </TableCell>
+                              <TableCell sx={{ pr: 0 }}>
+                                <IconButton
+                                  size="small"
+                                  color="error"
+                                  onClick={() => updateParsed({ ...parsed, s: parsed.s.filter((_, i) => i !== idx) })}
+                                >
+                                  <DeleteOutlineIcon fontSize="small" />
+                                </IconButton>
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    )}
+                  </Stack>
+                );
+              })()}
               <FormControlLabel
                 control={<Switch checked={editingProd.isActive} onChange={(e) => setEditingProd({ ...editingProd, isActive: e.target.checked })} />}
                 label="Aktif"

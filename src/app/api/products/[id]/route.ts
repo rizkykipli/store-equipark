@@ -19,6 +19,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       descEn: body.descEn ?? '',
       price: body.price === null || body.price === '' ? null : Number(body.price),
       image: body.image,
+      specsJson: body.specsJson ?? '',
       isActive: Boolean(body.isActive),
       sortOrder: Number(body.sortOrder ?? 0),
     },

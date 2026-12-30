@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
+import { cookies } from 'next/headers';
 import { prisma } from '@/lib/prisma';
-import { getAdminSession } from '@/lib/auth';
+import { getAdminSession, encryptCookie, decryptCookie } from '@/lib/auth';
 
 export async function GET() {
   const session = await getAdminSession();
@@ -45,14 +46,26 @@ export async function POST(req: Request) {
       address: body.address,
       itemsJson: JSON.stringify(resolvedItems),
       totalAmount,
+      paymentMethod: body.paymentMethod ?? 'manual_transfer',
     },
   });
+
+  const cookieStore = await cookies();
+  const prevRaw = cookieStore.get('equipark_last_order')?.value;
+  const prevDec = decryptCookie<number[] | { id: number }>(prevRaw);
+  const prevIds = Array.isArray(prevDec) ? prevDec : prevDec?.id ? [prevDec.id] : [];
+  const nextIds = [order.id, ...prevIds.filter((x) => x !== order.id)].slice(0, 10);
 
   const res = NextResponse.json(order, { status: 201 });
   res.cookies.set(
     'equipark_last_order',
-    JSON.stringify({ id: order.id, total: order.totalAmount, method: body.paymentMethod || 'manual_transfer' }),
+    encryptCookie(nextIds),
     { httpOnly: true, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 24 * 7 }
+  );
+  res.cookies.set(
+    'equipark_customer',
+    encryptCookie({ name: body.customerName, phone: body.customerPhone, address: body.address }),
+    { httpOnly: true, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 24 * 30 }
   );
   return res;
 }
@@ -64,10 +77,19 @@ export async function DELETE() {
 }
 
 export async function PATCH(req: Request) {
+  const body = await req.json();
+
+  if (body.receiptImage !== undefined) {
+    const updated = await prisma.order.update({
+      where: { id: Number(body.id) },
+      data: { receiptImage: String(body.receiptImage) },
+    });
+    return NextResponse.json(updated);
+  }
+
   const session = await getAdminSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const body = await req.json();
   const updated = await prisma.order.update({
     where: { id: Number(body.id) },
     data: { status: body.status },

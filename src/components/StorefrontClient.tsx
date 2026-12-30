@@ -31,6 +31,7 @@ type Product = {
   descEn: string;
   price: number | null;
   image: string;
+  specsJson?: string;
 };
 
 type PageContent = {
@@ -48,14 +49,16 @@ export default function StorefrontClient({
   config,
   products,
   pages,
-  initialPendingOrder = null,
+  initialPendingOrders = [],
   initialCart = [],
+  initialCustomer = null,
 }: {
   config: StoreConfig;
   products: Product[];
   pages: PageContent[];
-  initialPendingOrder?: { id: number; total: number; method: string } | null;
+  initialPendingOrders?: { id: number; total: number; method: string; status?: string; items?: { productId: number; name: string; qty: number; unitPrice: number }[] }[];
   initialCart?: CartItem[];
+  initialCustomer?: { name: string; phone: string; address: string } | null;
 }) {
   const [lang, setLang] = useState<'id' | 'en'>('id');
   const [route, setRoute] = useState<string>('beranda');
@@ -65,15 +68,25 @@ export default function StorefrontClient({
   const [toast, setToast] = useState<string>('');
   const [showCheckout, setShowCheckout] = useState(false);
 
-  const [orderForm, setOrderForm] = useState({ name: '', email: '', phone: '', address: '', paymentMethod: 'manual_transfer' });
-  const [orderSuccess, setOrderSuccess] = useState<{ id: number; total: number; method: string } | null>(initialPendingOrder);
+  const [orderForm, setOrderForm] = useState({
+    name: initialCustomer?.name || '',
+    email: '',
+    phone: initialCustomer?.phone || '',
+    address: initialCustomer?.address || '',
+    paymentMethod: 'manual_transfer',
+  });
+  const [orderList, setOrderList] = useState<{ id: number; total: number; method: string; status?: string; items?: { productId: number; name: string; qty: number; unitPrice: number }[] }[]>(initialPendingOrders);
+  const [activeOrder, setActiveOrder] = useState<{ id: number; total: number; method: string; status?: string; items?: { productId: number; name: string; qty: number; unitPrice: number }[] } | null>(null);
   const [receiptPreview, setReceiptPreview] = useState<string | null>(null);
+  const [zoomItem, setZoomItem] = useState<{ img: string; name: string; qty: number; unitPrice: number; desc?: string; specs?: [string, string][] } | null>(null);
+  const [processedOrder, setProcessedOrder] = useState<{ id: number; total: number; method: string } | null>(null);
   const [surveyForm, setSurveyForm] = useState({ name: '', phone: '', place: '', need: '', note: '' });
   const [surveySent, setSurveySent] = useState(false);
   const [calcType, setCalcType] = useState('kanopi-solarflat');
   const [calcM, setCalcM] = useState(12);
   const [searchQ, setSearchQ] = useState('');
   const [sortBy, setSortBy] = useState('default');
+  const [prodQty, setProdQty] = useState(1);
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -145,9 +158,9 @@ export default function StorefrontClient({
     window.addEventListener('hashchange', syncFromHash);
     window.addEventListener('popstate', syncFromHash);
     try {
-      const savedOrder = localStorage.getItem('equipark-pending-order');
+      localStorage.removeItem('equipark-customer-info');
+      localStorage.removeItem('equipark-pending-order');
       const savedReceipt = localStorage.getItem('equipark-pending-receipt');
-      if (savedOrder) setOrderSuccess(JSON.parse(savedOrder));
       if (savedReceipt) setReceiptPreview(savedReceipt);
     } catch {
       // ignore storage errors
@@ -168,6 +181,7 @@ export default function StorefrontClient({
         customerEmail: orderForm.email,
         customerPhone: orderForm.phone,
         address: orderForm.address,
+        paymentMethod: orderForm.paymentMethod,
         items: cart.map((i) => ({ productId: i.product.id, qty: i.qty })),
       }),
     });
@@ -175,14 +189,20 @@ export default function StorefrontClient({
       const created = await res.json();
       setCart([]);
       setShowCheckout(false);
-      const pending = { id: created.id, total: created.totalAmount, method: orderForm.paymentMethod };
-      setOrderSuccess(pending);
+      const pending = {
+        id: created.id,
+        total: created.totalAmount,
+        method: orderForm.paymentMethod,
+        status: created.status || 'pending',
+        items: cart.map((c) => ({ productId: c.product.id, name: T(c.product.nameId, c.product.nameEn), qty: c.qty, unitPrice: c.product.price ?? 0 })),
+      };
+      setActiveOrder(pending);
+      setOrderList((prev) => [pending, ...prev.filter((o) => o.id !== pending.id)].slice(0, 10));
       try {
         localStorage.setItem('equipark-pending-order', JSON.stringify(pending));
       } catch {
         // ignore
       }
-      setOrderForm({ name: '', email: '', phone: '', address: '', paymentMethod: 'manual_transfer' });
       showToast(T('Pesanan berhasil dibuat!', 'Order placed!'));
     } else {
       showToast(T('Gagal membuat pesanan.', 'Failed to place order.'));
@@ -820,28 +840,133 @@ export default function StorefrontClient({
 
         {selectedProduct && (
           <div className="page">
-            <div className="crumb">
-              <a href="#beranda" onClick={(e) => { e.preventDefault(); navigate('beranda'); }}>{T('Beranda', 'Home')}</a> /{' '}
-              <a href="#belanja" onClick={(e) => { e.preventDefault(); navigate('belanja'); }}>{T('Belanja', 'Shop')}</a>
-            </div>
-            <div className="detail">
-              <div className="pic">
+            <a
+              className="back"
+              href={`#belanja-${selectedProduct.category}`}
+              onClick={(e) => {
+                e.preventDefault();
+                navigate(selectedProduct.category === 'cctv' ? 'belanja-cctv' : selectedProduct.category === 'smarthome' ? 'belanja-smarthome' : 'belanja');
+              }}
+            >
+              {T('Kembali ke', 'Back to')} {selectedProduct.category === 'cctv' ? 'CCTV' : selectedProduct.category === 'smarthome' ? 'Smart Home' : T('Belanja', 'Shop')}
+            </a>
+            <div className="prod">
+              <figure>
                 <img src={selectedProduct.image} alt={T(selectedProduct.nameId, selectedProduct.nameEn)} />
-              </div>
+              </figure>
               <div className="info">
-                <h1>{T(selectedProduct.nameId, selectedProduct.nameEn)}</h1>
-                <p className="price">{selectedProduct.price ? rp(selectedProduct.price) : T('Harga sesuai ukuran', 'Priced on request')}</p>
-                <p className="soft">{T(selectedProduct.descId, selectedProduct.descEn)}</p>
+                <h1>BARDI {T(selectedProduct.nameId, selectedProduct.nameEn)}</h1>
+                <p>{T(selectedProduct.descId, selectedProduct.descEn)}</p>
+                <p className="big">
+                  {selectedProduct.price ? rp(selectedProduct.price) : T('Harga sesuai ukuran', 'Priced on request')}
+                </p>
                 {selectedProduct.price ? (
-                  <button type="button" className="pill full" onClick={() => addToCart(selectedProduct)}>
-                    {T('+ Keranjang', '+ Cart')}
-                  </button>
+                  <div className="buyrow">
+                    <span className="qty">
+                      <button type="button" aria-label={T('Kurangi', 'Fewer')} onClick={() => setProdQty((q) => Math.max(1, q - 1))}>
+                        −
+                      </button>
+                      <output id="n">{prodQty}</output>
+                      <button type="button" aria-label={T('Tambah', 'More')} onClick={() => setProdQty((q) => Math.min(99, q + 1))}>
+                        +
+                      </button>
+                    </span>
+                    <button
+                      type="button"
+                      className="pill full"
+                      onClick={() => {
+                        addManyToCart([{ product: selectedProduct, qty: prodQty }]);
+                        setProdQty(1);
+                      }}
+                    >
+                      {T('Masukkan ke keranjang', 'Add to cart')}
+                    </button>
+                  </div>
                 ) : (
-                  <a className="pill full" href="#survei" onClick={(e) => { e.preventDefault(); navigate('survei'); }}>
-                    {T('Minta harga / survei', 'Ask for price / survey')}
-                  </a>
+                  <div>
+                    <a className="pill sm" href="#survei" onClick={(e) => { e.preventDefault(); navigate('survei'); }}>
+                      {T('Minta harga', 'Ask for a price')}
+                    </a>
+                  </div>
                 )}
+                {(() => {
+                  let sp: { f?: string[][]; s?: string[][] } | null = null;
+                  if (selectedProduct.specsJson) {
+                    try {
+                      sp = JSON.parse(selectedProduct.specsJson);
+                    } catch {
+                      sp = null;
+                    }
+                  }
+                  if (!sp) return null;
+                  const rows = sp.s || [];
+                  const feats = sp.f || [];
+                  return (
+                    <>
+                      {feats.length > 0 && (
+                        <div>
+                          <h2 className="sub">{T('Fitur', 'Features')}</h2>
+                          <ul className="feat">
+                            {feats.map((f, idx) => (
+                              <li key={idx}>{T(f[0], f[1])}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {rows.length > 0 && (
+                        <div>
+                          <h2 className="sub">{T('Spesifikasi', 'Specifications')}</h2>
+                          <dl className="spec">
+                            {rows.slice(0, 8).map((r, idx) => (
+                              <div key={idx}>
+                                <dt>{T(r[0], r[1])}</dt>
+                                <dd>{T(r[2], r[3])}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                          {rows.length > 8 && (
+                            <details className="more">
+                              <summary>{T(`Lihat ${rows.length - 8} spesifikasi lainnya`, `See ${rows.length - 8} more specifications`)}</summary>
+                              <dl className="spec">
+                                {rows.slice(8).map((r, idx) => (
+                                  <div key={idx}>
+                                    <dt>{T(r[0], r[1])}</dt>
+                                    <dd>{T(r[2], r[3])}</dd>
+                                  </div>
+                                ))}
+                              </dl>
+                            </details>
+                          )}
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
+                <p className="soft" style={{ fontSize: 15 }}>
+                  {T(
+                    `Kirim ke seluruh Indonesia, perkiraan ${config?.shipDaysMin ?? 3} sampai ${config?.shipDaysMax ?? 5} hari.`,
+                    `Delivered across Indonesia in about ${config?.shipDaysMin ?? 3} to ${config?.shipDaysMax ?? 5} days.`
+                  )}{' '}
+                  <a href="#retur" onClick={(e) => { e.preventDefault(); navigate('retur'); }}>
+                    {T(`Retur ${config?.returnDays ?? 5} hari`, `Returns within ${config?.returnDays ?? 5} days`)}
+                  </a>{' '}
+                  {T(
+                    'lewat Equipark, dan garansi produk 1 tahun dari brand Bardi yang klaimnya kami bantu.',
+                    'through Equipark, plus a 1-year product warranty from the Bardi brand that we help you claim.'
+                  )}
+                </p>
               </div>
+            </div>
+            <div className="head" style={{ marginTop: 'clamp(48px,6vw,96px)' }}>
+              <div>
+                <h2>{T('Lihat juga', 'See also')}</h2>
+              </div>
+            </div>
+            <div className="grid four">
+              {products
+                .filter((x) => x.category === selectedProduct.category && x.id !== selectedProduct.id)
+                .slice(0, 4)
+                .map(renderCard)}
             </div>
           </div>
         )}
@@ -977,22 +1102,47 @@ export default function StorefrontClient({
               </ul>
             )}
 
-            {orderSuccess && (
+            {processedOrder && (
               <div className="note" style={{ display: 'grid', gap: 10, marginTop: 12 }}>
-                <strong>{T(`Pesanan #${orderSuccess.id} berhasil dibuat`, `Order #${orderSuccess.id} placed`)}</strong>
-                <span>Total: <b>{rp(orderSuccess.total)}</b></span>
+                <strong>{T(`Pesanan #EQP-${processedOrder.id} Sudah Diproses`, `Order #EQP-${processedOrder.id} Processed`)}</strong>
+                <span>{T('Status:', 'Status:')} <b>{T('Sudah diproses', 'Processed')}</b></span>
+                <span>Total: <b>{rp(processedOrder.total)}</b></span>
+                <a
+                  className="pill buy"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  href={`https://wa.me/6287808191743?text=${encodeURIComponent(
+                    T(
+                      `Halo Admin Equipark, saya ingin verifikasi / reminder pesanan #EQP-${processedOrder.id} (Total: ${rp(processedOrder.total)}). Bukti transfer sudah saya upload.`,
+                      `Hello Equipark Admin, I would like to verify / remind order #EQP-${processedOrder.id} (Total: ${rp(processedOrder.total)}). I have uploaded the transfer receipt.`
+                    )
+                  )}`}
+                >
+                  {T('Verifikasi / Reminder Admin via WhatsApp', 'Verify / Remind Admin via WhatsApp')}
+                </a>
+                <button type="button" className="pill sm" onClick={() => setProcessedOrder(null)}>
+                  {T('Selesai', 'Done')}
+                </button>
+              </div>
+            )}
+
+            {activeOrder && (
+              <div className="note" style={{ display: 'grid', gap: 10, marginTop: 12 }}>
+                <strong>{T(`Pesanan #EQP-${activeOrder.id}`, `Order #EQP-${activeOrder.id}`)}</strong>
+                <span>{T('Metode:', 'Method:')} <b>{activeOrder.method.toUpperCase()}</b></span>
+                <span>Total: <b>{rp(activeOrder.total)}</b></span>
                 <span>
-                  {orderSuccess.method === 'manual_transfer'
+                  {activeOrder.method === 'manual_transfer'
                     ? T(
-                        'Silakan transfer ke BCA 1234567890 a.n. PT Reuni Teknologi Indonesia, lalu kirim bukti transfer ke WhatsApp kami.',
-                        'Please transfer to BCA 1234567890 (PT Reuni Teknologi Indonesia), then send the receipt to our WhatsApp.'
+                        'Rekening: BCA 1234567890 a.n. PT Reuni Teknologi Indonesia.',
+                        'Account: BCA 1234567890 (PT Reuni Teknologi Indonesia).'
                       )
                     : T(
-                        `Metode dipilih: ${orderSuccess.method.toUpperCase()}. Tim kami akan mengirimkan tautan/kode pembayaran ke WhatsApp Anda.`,
-                        `Selected method: ${orderSuccess.method.toUpperCase()}. Our team will send the payment link/code to your WhatsApp.`
+                        'Tim kami akan mengirimkan tautan/kode pembayaran ke WhatsApp Anda.',
+                        'Our team will send the payment link/code to your WhatsApp.'
                       )}
                 </span>
-                {orderSuccess.method === 'manual_transfer' && (
+                {activeOrder.method === 'manual_transfer' && (
                   <div style={{ display: 'grid', gap: 8 }}>
                     <label className="pill sm" style={{ cursor: 'pointer', justifySelf: 'start' }}>
                       {receiptPreview ? T('Ganti foto bukti transfer', 'Change receipt photo') : T('Upload / Foto bukti transfer', 'Upload / Photo receipt')}
@@ -1027,22 +1177,182 @@ export default function StorefrontClient({
                 <button
                   type="button"
                   className="pill buy"
-                  onClick={() => {
-                    setOrderSuccess(null);
-                    setReceiptPreview(null);
-                    fetch('/api/orders', { method: 'DELETE' }).catch(() => {});
-                    try {
-                      localStorage.removeItem('equipark-pending-order');
-                      localStorage.removeItem('equipark-pending-receipt');
-                    } catch {
-                      // ignore
+                  onClick={async () => {
+                    if (activeOrder && receiptPreview) {
+                      await fetch('/api/orders', {
+                        method: 'PATCH',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ id: activeOrder.id, receiptImage: receiptPreview }),
+                      }).catch(() => {});
                     }
+                    setActiveOrder(null);
+                    setReceiptPreview(null);
                     showToast(T('Pesanan & bukti transfer sedang diproses!', 'Order & receipt are being processed!'));
                   }}
                 >
                   {T('Proses', 'Process')}
                 </button>
               </div>
+            )}
+
+            {orderList.filter((o) => o.id !== activeOrder?.id).length > 0 && (
+              <details className="more" style={{ marginTop: 12 }}>
+                <summary style={{ cursor: 'pointer', fontWeight: 700 }}>
+                  {T('Tracking pesanan', 'Order tracking')} ({orderList.filter((o) => o.id !== activeOrder?.id).length})
+                </summary>
+                <div style={{ display: 'grid', gap: 12, marginTop: 10 }}>
+                  {orderList
+                    .filter((o) => o.id !== activeOrder?.id)
+                    .map((ord) => (
+                      <div key={ord.id} className="note" style={{ display: 'grid', gap: 10 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '115px 1fr', gap: '8px 10px', alignItems: 'center' }}>
+                    <span className="soft">{T('Kode Pesanan', 'Order Code')} :</span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <b
+                        style={{
+                          color: '#38BDF8',
+                          background: 'rgba(56, 189, 248, 0.14)',
+                          padding: '2px 8px',
+                          borderRadius: 6,
+                          letterSpacing: 0.4,
+                        }}
+                      >
+                        #EQP-{ord.id}
+                      </b>
+                      <button
+                        type="button"
+                        aria-label={T('Salin kode pesanan', 'Copy order code')}
+                        title={T('Salin kode pesanan', 'Copy order code')}
+                        style={{
+                          background: 'none',
+                          border: '1px solid rgba(255,255,255,0.2)',
+                          borderRadius: 6,
+                          padding: 4,
+                          display: 'inline-grid',
+                          placeItems: 'center',
+                          color: '#AEB9C7',
+                        }}
+                        onClick={() => {
+                          navigator.clipboard?.writeText(`#EQP-${ord.id}`);
+                          showToast(T('Kode pesanan disalin!', 'Order code copied!'));
+                        }}
+                      >
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                        </svg>
+                      </button>
+                    </span>
+
+                    <span className="soft">{T('Status', 'Status')} :</span>
+                    <span>
+                      {(() => {
+                        const st = (ord.status || 'pending').toLowerCase();
+                        const cfg =
+                          st === 'completed'
+                            ? { icon: '✓', bg: 'rgba(52, 211, 153, 0.16)', color: '#34D399', border: '#34D399' }
+                            : st === 'shipped'
+                            ? { icon: '🚚', bg: 'rgba(129, 140, 248, 0.16)', color: '#818CF8', border: '#818CF8' }
+                            : st === 'paid'
+                            ? { icon: '💳', bg: 'rgba(56, 189, 248, 0.16)', color: '#38BDF8', border: '#38BDF8' }
+                            : { icon: '⏳', bg: 'rgba(251, 191, 36, 0.16)', color: '#FBBF24', border: '#FBBF24' };
+                        return (
+                          <b
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 5,
+                              padding: '2px 10px',
+                              borderRadius: 99,
+                              fontSize: 12,
+                              background: cfg.bg,
+                              color: cfg.color,
+                              border: `1px solid ${cfg.border}`,
+                            }}
+                          >
+                            <span>{cfg.icon}</span>
+                            {st.toUpperCase()}
+                          </b>
+                        );
+                      })()}
+                    </span>
+
+                    <span className="soft">Total :</span>
+                    <b>{rp(ord.total)}</b>
+                  </div>
+                  {ord.items && ord.items.length > 0 && (
+                    <div style={{ display: 'grid', gap: 8, paddingTop: 8, borderTop: '1px solid rgba(255,255,255,0.1)' }}>
+                      {ord.items.map((it, idx) => {
+                        const prodObj = products.find((p) => p.id === it.productId);
+                        const prodImg = prodObj?.image || '/img/p/53.jpg';
+                        return (
+                          <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                            <img
+                              src={prodImg}
+                              alt=""
+                              onClick={() => {
+                                let specs: [string, string][] = [];
+                                if (prodObj?.specsJson) {
+                                  try {
+                                    const parsed = JSON.parse(prodObj.specsJson);
+                                    specs = (parsed.s || []).slice(0, 6).map((r: string[]) => [T(r[0], r[1]), T(r[2], r[3])]);
+                                  } catch {
+                                    specs = [];
+                                  }
+                                }
+                                setZoomItem({
+                                  img: prodImg,
+                                  name: it.name,
+                                  qty: it.qty,
+                                  unitPrice: it.unitPrice,
+                                  desc: prodObj ? T(prodObj.descId, prodObj.descEn) : '',
+                                  specs,
+                                });
+                              }}
+                              title={T('Klik untuk memperbesar', 'Click to zoom')}
+                              style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 6, flexShrink: 0, cursor: 'zoom-in' }}
+                            />
+                            <div style={{ flex: 1, fontSize: 13 }}>
+                              <div>{it.qty} × {it.name}</div>
+                              <div className="soft">{rp(it.unitPrice * it.qty)}</div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <a
+                    className="pill sm"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}
+                    href={`https://wa.me/6287808191743?text=${encodeURIComponent(
+                      (() => {
+                        const st = (ord.status || 'pending').toLowerCase();
+                        const statusDesc =
+                          st === 'completed'
+                            ? T('sudah berstatus COMPLETED', 'has status COMPLETED')
+                            : st === 'shipped'
+                            ? T('sedang berstatus SHIPPED (dalam pengiriman)', 'has status SHIPPED (on the way)')
+                            : st === 'paid'
+                            ? T('sudah berstatus PAID (terverifikasi)', 'has status PAID (verified)')
+                            : T('berstatus PENDING (menunggu verifikasi)', 'has status PENDING (awaiting verification)');
+                        return T(
+                          `Halo Admin Equipark, saya ingin konfirmasi pesanan #EQP-${ord.id} (Total: ${rp(ord.total)}) yang saat ini ${statusDesc}.`,
+                          `Hello Equipark Admin, I would like to confirm order #EQP-${ord.id} (Total: ${rp(ord.total)}) which currently ${statusDesc}.`
+                        );
+                      })()
+                    )}`}
+                  >
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="#25D366" aria-hidden="true">
+                      <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91C21.95 6.45 17.5 2 12.04 2zm5.8 14.02c-.24.68-1.41 1.3-1.95 1.38-.5.07-1.13.1-1.82-.12-.42-.13-.96-.31-1.65-.61-2.9-1.25-4.79-4.17-4.94-4.36-.14-.19-1.18-1.57-1.18-3s.75-2.13 1.01-2.42c.27-.29.59-.36.79-.36.2 0 .4 0 .57.01.18.01.43-.07.67.51.24.59.82 2.03.9 2.18.07.15.12.32.02.51-.1.19-.15.32-.3.49-.15.17-.31.38-.44.51-.15.15-.3.31-.13.61.17.29.76 1.26 1.64 2.04 1.13 1.01 2.08 1.32 2.38 1.47.3.15.47.12.64-.07.17-.2.74-.86.94-1.16.2-.29.4-.24.67-.15.27.1 1.72.81 2.02.96.3.15.49.22.57.34.07.12.07.7-.17 1.38z" />
+                    </svg>
+                    {T('Konfirmasi Pesanan via WhatsApp', 'Confirm Order via WhatsApp')}
+                  </a>
+                      </div>
+                    ))}
+                </div>
+              </details>
             )}
 
             {showCheckout && (
@@ -1104,6 +1414,62 @@ export default function StorefrontClient({
       <div id="toast" className={toast ? 'on' : ''} role="status" aria-live="polite">
         {toast}
       </div>
+
+      {zoomItem && (
+        <div
+          onClick={() => setZoomItem(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 80,
+            background: 'rgba(6, 10, 16, 0.88)',
+            display: 'grid',
+            placeItems: 'center',
+            padding: 20,
+            cursor: 'zoom-out',
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: '#162030',
+              border: '1px solid rgba(255,255,255,0.12)',
+              borderRadius: 16,
+              padding: 20,
+              maxWidth: 460,
+              width: '100%',
+              display: 'grid',
+              gap: 12,
+              cursor: 'default',
+            }}
+          >
+            <img
+              src={zoomItem.img}
+              alt={zoomItem.name}
+              style={{ width: '100%', maxHeight: '55vh', objectFit: 'contain', borderRadius: 10 }}
+            />
+            <strong style={{ fontSize: 18 }}>{zoomItem.name}</strong>
+            {zoomItem.desc && <p className="soft" style={{ fontSize: 14 }}>{zoomItem.desc}</p>}
+            {zoomItem.specs && zoomItem.specs.length > 0 && (
+              <div style={{ display: 'grid', gap: 6, fontSize: 13, borderTop: '1px solid rgba(255,255,255,0.1)', paddingTop: 8 }}>
+                {zoomItem.specs.map(([k, v], i) => (
+                  <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+                    <span className="soft">{k}</span>
+                    <span style={{ textAlign: 'right' }}>{v}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14 }}>
+              <span>{zoomItem.qty} × {rp(zoomItem.unitPrice)}</span>
+              <b>{rp(zoomItem.unitPrice * zoomItem.qty)}</b>
+            </div>
+            <button type="button" className="pill sm" onClick={() => setZoomItem(null)}>
+              {T('Tutup', 'Close')}
+            </button>
+          </div>
+        </div>
+      )}
     </>
   );
 }

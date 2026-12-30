@@ -3,6 +3,29 @@ import { cookies } from 'next/headers';
 
 const SECRET = process.env.ADMIN_SECRET || 'equipark-admin-secret-2026';
 const COOKIE_NAME = 'equipark_admin_session';
+const ENC_KEY = crypto.createHash('sha256').update(SECRET).digest();
+
+export function encryptCookie(obj: unknown): string {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', ENC_KEY, iv);
+  const enc = Buffer.concat([cipher.update(JSON.stringify(obj), 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('base64url')}.${tag.toString('base64url')}.${enc.toString('base64url')}`;
+}
+
+export function decryptCookie<T>(token: string | undefined): T | null {
+  if (!token) return null;
+  const [ivB64, tagB64, dataB64] = token.split('.');
+  if (!ivB64 || !tagB64 || !dataB64) return null;
+  try {
+    const decipher = crypto.createDecipheriv('aes-256-gcm', ENC_KEY, Buffer.from(ivB64, 'base64url'));
+    decipher.setAuthTag(Buffer.from(tagB64, 'base64url'));
+    const dec = Buffer.concat([decipher.update(Buffer.from(dataB64, 'base64url')), decipher.final()]);
+    return JSON.parse(dec.toString('utf8')) as T;
+  } catch {
+    return null;
+  }
+}
 
 export function signSession(payload: { id: number; email: string; name: string }): string {
   const data = Buffer.from(JSON.stringify(payload)).toString('base64url');

@@ -39,12 +39,16 @@ async function main() {
   const products = JSON.parse(
     fs.readFileSync(path.join(process.cwd(), 'prisma/products-data.json'), 'utf8')
   );
+  const specsMap = JSON.parse(
+    fs.readFileSync(path.join(process.cwd(), 'src/lib/specs-data.json'), 'utf8')
+  );
 
   for (const p of products) {
+    const specsJson = specsMap[p.slug] ? JSON.stringify(specsMap[p.slug]) : '';
     await prisma.product.upsert({
       where: { slug: p.slug },
-      update: {},
-      create: p,
+      update: { specsJson },
+      create: { ...p, specsJson },
     });
   }
 

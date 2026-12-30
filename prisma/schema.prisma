@@ -33,6 +33,7 @@ model Product {
   descEn    String   @default("")
   price     Int?
   image     String
+  specsJson String   @default("")
   isActive  Boolean  @default(true)
   sortOrder Int      @default(0)
   createdAt DateTime @default(now())
@@ -68,6 +69,8 @@ model Order {
   address       String
   itemsJson     String
   totalAmount   Int
+  paymentMethod String   @default("manual_transfer")
+  receiptImage  String   @default("")
   status        String   @default("pending")
   createdAt     DateTime @default(now())
 }
